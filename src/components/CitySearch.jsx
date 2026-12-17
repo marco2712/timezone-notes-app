@@ -3,7 +3,13 @@ import { ChevronDown, Loader2, MapPin, Search, X } from 'lucide-react';
 
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 
-export default function CitySearch({ cityName, onSelect, saving = false, align = 'left' }) {
+export default function CitySearch({
+  cityName,
+  onSelect,
+  onOpenChange,
+  saving = false,
+  align = 'left',
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -35,6 +41,11 @@ export default function CitySearch({ cityName, onSelect, saving = false, align =
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [open]);
+
+  // Notificar apertura/cierre al panel padre para ajustar z-index
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
 
   // Autofocus en el input al abrir
   useEffect(() => {
@@ -124,8 +135,8 @@ export default function CitySearch({ cityName, onSelect, saving = false, align =
 
       {open && (
         <div
-          className={`absolute z-30 mt-2 w-72 sm:w-80 rounded-xl border border-[#E7E5E0] bg-white shadow-lg shadow-black/[0.06] overflow-hidden ${
-            align === 'right' ? 'right-0 sm:right-0' : 'left-0'
+          className={`absolute z-50 mt-2 w-72 sm:w-80 rounded-xl border border-[#E7E5E0] bg-white shadow-lg shadow-black/[0.08] overflow-hidden ${
+            align === 'right' ? 'left-0 md:left-auto md:right-0' : 'left-0'
           }`}
         >
           <div className="flex items-center gap-2 border-b border-[#EFECE6] px-3 py-2.5">

@@ -21,6 +21,7 @@ export default function CityPanel({
 
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(personName);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
     setDraftName(personName);
@@ -37,7 +38,11 @@ export default function CityPanel({
   }
 
   return (
-    <div className="relative flex flex-col justify-between px-6 py-7 sm:px-8 sm:py-9 min-h-[255px] sm:min-h-[285px]">
+    <div
+      className={`relative flex flex-col justify-between px-6 py-7 sm:px-8 sm:py-9 min-h-[255px] sm:min-h-[285px] ${
+        searchOpen ? 'z-30' : 'z-10'
+      }`}
+    >
       {/* Ilustración SVG minimalista de fondo */}
       <CitySkyline cityName={cityName} isDay={isDay} />
 
@@ -100,6 +105,7 @@ export default function CityPanel({
         <CitySearch
           cityName={cityName}
           onSelect={onSelectCity}
+          onOpenChange={setSearchOpen}
           saving={saving}
           align={side === 'b' ? 'right' : 'left'}
         />

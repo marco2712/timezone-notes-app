@@ -1,4 +1,4 @@
-import { getSql, parseJsonBody, sendJson } from './_db.js';
+import { ensureSchema, getSql, parseJsonBody, sendJson } from './_db.js';
 
 const MAX_NOTE_LENGTH = 280;
 
@@ -40,6 +40,7 @@ export default async function handler(req, res) {
 
   try {
     const sql = getSql();
+    await ensureSchema(sql);
     const inserted = await sql`
       INSERT INTO notes (author_name, content)
       VALUES (${authorName}, ${content})
@@ -50,7 +51,7 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('POST /api/notes error:', error);
     return sendJson(res, 500, {
-      error: 'No se pudo guardar la nota en la base de datos.',
+      error: error.message || 'No se pudo guardar la nota en la base de datos.',
     });
   }
 }

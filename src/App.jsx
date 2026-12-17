@@ -36,18 +36,22 @@ export default function App() {
   const fetchBoard = useCallback(async () => {
     try {
       const response = await fetch('/api/board', { cache: 'no-store' });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('La API /api/board no está activa (usa vercel dev o despliega en Vercel).');
       }
       const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || `Error del servidor (HTTP ${response.status})`);
+      }
       if (data.config) {
         setConfig(data.config);
       }
       setLatestNote(data.latestNote ?? null);
       setRecentNotes(Array.isArray(data.recentNotes) ? data.recentNotes : []);
       setStatusNotice('');
-    } catch {
-      setStatusNotice('Sin conexión con el servidor. Mostrando estado local.');
+    } catch (err) {
+      setStatusNotice(err.message || 'Sin conexión con el servidor. Mostrando estado local.');
     }
   }, []);
 
@@ -79,7 +83,6 @@ export default function App() {
   async function updateBoard(side, payload) {
     setSavingSide(side);
     // Actualización optimista inmediata
-    const previous = config;
     setConfig((prev) => ({
       ...prev,
       ...(payload.city_name ? { [`city_${side}_name`]: payload.city_name } : {}),
@@ -93,17 +96,22 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ side, ...payload }),
       });
-      if (!response.ok) {
-        throw new Error('Error al guardar cambios');
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Cambio aplicado solo en local: /api/board no está disponible.'
+        );
       }
       const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || `Error al guardar cambios (HTTP ${response.status})`);
+      }
       if (data.config) {
         setConfig(data.config);
       }
       setStatusNotice('');
-    } catch {
-      setConfig(previous);
-      setStatusNotice('No se pudo guardar el cambio en el servidor.');
+    } catch (err) {
+      setStatusNotice(err.message || 'No se pudo guardar el cambio en el servidor.');
     } finally {
       setSavingSide(null);
     }

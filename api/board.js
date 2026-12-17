@@ -1,4 +1,4 @@
-import { getSql, isValidTimeZone, parseJsonBody, sendJson } from './_db.js';
+import { ensureSchema, getSql, isValidTimeZone, parseJsonBody, sendJson } from './_db.js';
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
@@ -9,6 +9,7 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       const sql = getSql();
+      await ensureSchema(sql);
 
       let configs = await sql`
         SELECT
@@ -57,7 +58,7 @@ export default async function handler(req, res) {
     } catch (error) {
       console.error('GET /api/board error:', error);
       return sendJson(res, 500, {
-        error: 'No se pudo cargar la configuración del tablero.',
+        error: error.message || 'No se pudo cargar la configuración del tablero.',
       });
     }
   }
@@ -127,6 +128,7 @@ export default async function handler(req, res) {
 
     try {
       const sql = getSql();
+      await ensureSchema(sql);
 
       const existingRows = await sql`
         SELECT
@@ -187,7 +189,7 @@ export default async function handler(req, res) {
     } catch (error) {
       console.error('PUT /api/board error:', error);
       return sendJson(res, 500, {
-        error: 'No se pudo actualizar la configuración del tablero.',
+        error: error.message || 'No se pudo actualizar la configuración del tablero.',
       });
     }
   }
