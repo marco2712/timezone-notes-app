@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, RotateCcw, Send, X } from 'lucide-react';
+import { Check, Eraser, Loader2, RotateCcw, Send, X } from 'lucide-react';
 import { formatNoteTimestamp } from '../utils/time.js';
 
 const LAST_NAME_KEY = 'bajo-la-misma-luna:last-editor-name';
@@ -25,16 +25,17 @@ export default function NoteBox({
   });
   const [formError, setFormError] = useState('');
 
-  const isDirtyRef = useRef(false);
+  const lastSyncedContentRef = useRef(savedContent);
+  const textareaRef = useRef(null);
   const nameInputRef = useRef(null);
 
-  const isDirty = draft.trim() !== savedContent.trim();
-  isDirtyRef.current = isDirty;
-
-  // Sincronizar con notas nuevas del polling solo si el usuario no está editando
+  // Sincronizar con la nota cargada o actualizada por polling si el usuario no ha editado el borrador
   useEffect(() => {
-    if (!isDirtyRef.current) {
-      setDraft(savedContent);
+    if (savedContent !== lastSyncedContentRef.current) {
+      setDraft((currentDraft) =>
+        currentDraft === lastSyncedContentRef.current ? savedContent : currentDraft
+      );
+      lastSyncedContentRef.current = savedContent;
     }
   }, [savedContent]);
 
@@ -43,10 +44,11 @@ export default function NoteBox({
     if (askNameOpen) {
       setTimeout(() => {
         nameInputRef.current?.focus();
-        nameInputRef.current?.select();
-      }, 20);
+      }, 40);
     }
   }, [askNameOpen]);
+
+  const isDirty = draft.trim() !== savedContent.trim();
 
   function openNamePrompt() {
     if (!draft.trim() || !isDirty || sending) return;
@@ -59,6 +61,12 @@ export default function NoteBox({
       e.preventDefault();
       openNamePrompt();
     }
+  }
+
+  function handleStartNewNote() {
+    setDraft('');
+    setFormError('');
+    setTimeout(() => textareaRef.current?.focus(), 20);
   }
 
   function handleDiscard() {
@@ -87,6 +95,8 @@ export default function NoteBox({
         author_name: cleanName,
         content: cleanContent,
       });
+      lastSyncedContentRef.current = cleanContent;
+      setDraft(cleanContent);
       try {
         localStorage.setItem(LAST_NAME_KEY, cleanName);
       } catch {
@@ -110,15 +120,16 @@ export default function NoteBox({
         }`}
       >
         {/* Único box editable para el mensaje */}
-        <div className="p-5 sm:p-6">
+        <div className="p-4 sm:p-6">
           <textarea
+            ref={textareaRef}
             rows={3}
             value={draft}
             maxLength={MAX_LENGTH}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleTextareaKeyDown}
             placeholder="Escribe aquí una nota compartida..."
-            className={`w-full resize-none bg-transparent text-[15px] sm:text-base leading-relaxed focus:outline-none ${
+            className={`w-full resize-none bg-transparent text-base leading-relaxed focus:outline-none ${
               isDark
                 ? 'text-[#F4F3EE] placeholder:text-[#6E7A9C]'
                 : 'text-[#1F1E1C] placeholder:text-[#A8A39A]'
@@ -180,7 +191,7 @@ export default function NoteBox({
 
         {/* Pie de página con la última persona que editó */}
         <footer
-          className={`flex flex-wrap items-center justify-between gap-2 px-5 py-3 sm:px-6 border-t text-xs transition-colors duration-500 ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6 border-t text-xs transition-colors duration-500 ${
             isDark
               ? 'bg-[#111728] border-[#232D47] text-[#8C98B8]'
               : 'bg-[#FAF9F6] border-[#EFECE6] text-[#8C877E]'
@@ -201,12 +212,19 @@ export default function NoteBox({
             <span>Aún sin editar · escribe arriba para dejar una nota</span>
           )}
 
-          {!isDirty && (
-            <span
-              className={`text-[11px] ${isDark ? 'text-[#6E7A9C]' : 'text-[#A8A39A]'}`}
+          {!isDirty && savedContent && (
+            <button
+              type="button"
+              onClick={handleStartNewNote}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                isDark
+                  ? 'text-[#9CA8C7] hover:bg-[#1E2842] hover:text-white'
+                  : 'text-[#73706A] hover:bg-[#ECE9E2] hover:text-[#1F1E1C]'
+              }`}
             >
-              Haz clic en el texto para editar
-            </span>
+              <Eraser className="w-3 h-3" />
+              <span>Escribir nueva</span>
+            </button>
           )}
         </footer>
       </section>
@@ -214,7 +232,7 @@ export default function NoteBox({
       {/* Box emergente que pregunta el nombre al guardar el cambio */}
       {askNameOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] px-4"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/45 backdrop-blur-[2px] px-4 pt-16 sm:pt-0 overflow-y-auto"
           onClick={() => !sending && setAskNameOpen(false)}
         >
           <div
@@ -258,7 +276,7 @@ export default function NoteBox({
                 value={editorName}
                 onChange={(e) => setEditorName(e.target.value)}
                 placeholder="Tu nombre..."
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none transition-colors ${
+                className={`w-full rounded-xl border px-3.5 py-2.5 text-base sm:text-sm focus:outline-none transition-colors ${
                   isDark
                     ? 'border-[#2D3A5C] bg-[#111728] text-[#F4F3EE] placeholder:text-[#6E7A9C] focus:border-[#4D6196]'
                     : 'border-[#E7E5E0] bg-[#FAF9F6] text-[#1F1E1C] placeholder:text-[#A39E95] focus:bg-white focus:border-[#C8C3B8]'
