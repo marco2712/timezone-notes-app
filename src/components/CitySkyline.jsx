@@ -42,7 +42,7 @@ function TurinSkyline() {
       viewBox="0 0 420 130"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="w-full h-24 sm:h-28 object-cover object-bottom"
+      className="w-full h-16 md:h-28 object-cover object-bottom"
       preserveAspectRatio="xMidYMax slice"
     >
       {/* Alpes de fondo */}
@@ -107,7 +107,7 @@ function CaliSkyline() {
       viewBox="0 0 420 130"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="w-full h-24 sm:h-28 object-cover object-bottom"
+      className="w-full h-16 md:h-28 object-cover object-bottom"
       preserveAspectRatio="xMidYMax slice"
     >
       {/* Farallones de Cali de fondo */}
@@ -181,7 +181,7 @@ function GenericSkyline() {
       viewBox="0 0 420 130"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="w-full h-24 sm:h-28 object-cover object-bottom"
+      className="w-full h-16 md:h-28 object-cover object-bottom"
       preserveAspectRatio="xMidYMax slice"
     >
       {/* Nubes tenues */}

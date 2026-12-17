@@ -118,7 +118,7 @@ export default function CitySearch({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         disabled={saving}
-        className={`group inline-flex items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 text-left text-base sm:text-lg font-semibold focus:outline-none focus:ring-2 transition-colors max-w-full ${
+        className={`group inline-flex items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 text-left text-base sm:text-lg font-semibold focus:outline-none focus:ring-2 transition-colors ${
           isDark
             ? 'text-[#F5F4F0] hover:bg-white/10 focus:ring-indigo-400/40'
             : 'text-[#1F1E1C] hover:bg-[#F3F1EC] focus:ring-[#D6D2C9]'
@@ -132,7 +132,7 @@ export default function CitySearch({
               : 'text-[#8C877E] group-hover:text-[#1F1E1C]'
           }`}
         />
-        <span className="truncate">{cityName}</span>
+        <span className="whitespace-nowrap">{cityName}</span>
         {saving ? (
           <Loader2
             className={`w-3.5 h-3.5 shrink-0 animate-spin ${
@@ -150,25 +150,41 @@ export default function CitySearch({
 
       {open && (
         <div
-          className={`absolute z-50 mt-2 w-72 sm:w-80 rounded-xl border border-[#E7E5E0] bg-white shadow-lg shadow-black/[0.08] overflow-hidden ${
-            align === 'right' ? 'left-0 md:left-auto md:right-0' : 'left-0'
-          }`}
+          className={`absolute z-50 mt-2 w-72 sm:w-80 rounded-xl border shadow-lg overflow-hidden ${
+            isDark
+              ? 'border-[#2A3555] bg-[#182036] shadow-black/40'
+              : 'border-[#E7E5E0] bg-white shadow-black/[0.08]'
+          } ${align === 'right' ? 'left-0 md:left-auto md:right-0' : 'left-0'}`}
         >
-          <div className="flex items-center gap-2 border-b border-[#EFECE6] px-3 py-2.5">
-            <Search className="w-4 h-4 text-[#8C877E] shrink-0" />
+          <div
+            className={`flex items-center gap-2 border-b px-3 py-2.5 ${
+              isDark ? 'border-[#26314F]' : 'border-[#EFECE6]'
+            }`}
+          >
+            <Search
+              className={`w-4 h-4 shrink-0 ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`}
+            />
             <input
               ref={inputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar cualquier ciudad..."
-              className="w-full bg-transparent text-sm text-[#1F1E1C] placeholder:text-[#A39E95] focus:outline-none"
+              className={`w-full bg-transparent text-sm focus:outline-none ${
+                isDark
+                  ? 'text-[#F4F3EE] placeholder:text-[#7682A3]'
+                  : 'text-[#1F1E1C] placeholder:text-[#A39E95]'
+              }`}
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="text-[#A39E95] hover:text-[#1F1E1C] p-0.5"
+                className={`p-0.5 ${
+                  isDark
+                    ? 'text-[#7682A3] hover:text-white'
+                    : 'text-[#A39E95] hover:text-[#1F1E1C]'
+                }`}
                 aria-label="Limpiar búsqueda"
               >
                 <X className="w-3.5 h-3.5" />
@@ -178,24 +194,36 @@ export default function CitySearch({
 
           <div className="max-h-60 overflow-y-auto py-1">
             {query.trim().length < 2 && (
-              <p className="px-3.5 py-3 text-xs text-[#8C877E]">
+              <p
+                className={`px-3.5 py-3 text-xs ${
+                  isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
+                }`}
+              >
                 Escribe al menos 2 letras para buscar ciudades en todo el mundo.
               </p>
             )}
 
             {loading && (
-              <div className="flex items-center gap-2 px-3.5 py-3 text-xs text-[#73706A]">
+              <div
+                className={`flex items-center gap-2 px-3.5 py-3 text-xs ${
+                  isDark ? 'text-[#A2AECB]' : 'text-[#73706A]'
+                }`}
+              >
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 <span>Buscando ciudades...</span>
               </div>
             )}
 
             {!loading && error && (
-              <p className="px-3.5 py-3 text-xs text-red-600">{error}</p>
+              <p className="px-3.5 py-3 text-xs text-red-500">{error}</p>
             )}
 
             {!loading && !error && query.trim().length >= 2 && results.length === 0 && (
-              <p className="px-3.5 py-3 text-xs text-[#8C877E]">
+              <p
+                className={`px-3.5 py-3 text-xs ${
+                  isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
+                }`}
+              >
                 No encontramos ciudades para «{query.trim()}».
               </p>
             )}
@@ -208,18 +236,34 @@ export default function CitySearch({
                     key={`${item.id}-${item.timezone}`}
                     type="button"
                     onClick={() => handleSelectCity(item)}
-                    className="w-full px-3.5 py-2 text-left hover:bg-[#F8F7F4] transition-colors flex items-start justify-between gap-2"
+                    className={`w-full px-3.5 py-2 text-left transition-colors flex items-start justify-between gap-2 ${
+                      isDark ? 'hover:bg-[#222D4A]' : 'hover:bg-[#F8F7F4]'
+                    }`}
                   >
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-[#1F1E1C] truncate">
+                      <div
+                        className={`text-sm font-medium truncate ${
+                          isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
+                        }`}
+                      >
                         {item.name}
                         {item.country_code ? `, ${item.country_code}` : ''}
                       </div>
                       {subline && (
-                        <div className="text-xs text-[#8C877E] truncate">{subline}</div>
+                        <div
+                          className={`text-xs truncate ${
+                            isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
+                          }`}
+                        >
+                          {subline}
+                        </div>
                       )}
                     </div>
-                    <span className="shrink-0 text-[11px] text-[#9C978E] font-mono pt-0.5">
+                    <span
+                      className={`shrink-0 text-[11px] font-mono pt-0.5 ${
+                        isDark ? 'text-[#7682A3]' : 'text-[#9C978E]'
+                      }`}
+                    >
                       {item.timezone}
                     </span>
                   </button>
