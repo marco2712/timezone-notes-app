@@ -22,7 +22,7 @@ export default function CitySkyline({ cityName, isDay }) {
   const type = getSkylineType(cityName);
   const toneClass = isDay
     ? 'text-[#9B7E56] opacity-[0.14]'
-    : 'text-[#3B4B7C] opacity-[0.15]';
+    : 'text-[#9AB0E8] opacity-[0.18]';
 
   return (
     <div

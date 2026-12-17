@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plane } from 'lucide-react';
 import CityPanel from './components/CityPanel.jsx';
+import FlightConnector from './components/FlightConnector.jsx';
 import NoteBox from './components/NoteBox.jsx';
 import { formatTimeDifference } from './utils/time.js';
 
@@ -18,7 +18,6 @@ const POLL_INTERVAL_MS = 15000;
 export default function App() {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [latestNote, setLatestNote] = useState(null);
-  const [recentNotes, setRecentNotes] = useState([]);
   const [now, setNow] = useState(() => new Date());
   const [savingSide, setSavingSide] = useState(null);
   const [sendingNote, setSendingNote] = useState(false);
@@ -48,7 +47,6 @@ export default function App() {
         setConfig(data.config);
       }
       setLatestNote(data.latestNote ?? null);
-      setRecentNotes(Array.isArray(data.recentNotes) ? data.recentNotes : []);
       setStatusNotice('');
     } catch (err) {
       setStatusNotice(err.message || 'Sin conexión con el servidor. Mostrando estado local.');
@@ -131,7 +129,6 @@ export default function App() {
       }
       if (data.note) {
         setLatestNote(data.note);
-        setRecentNotes((prev) => [data.note, ...prev].slice(0, 5));
       }
       setStatusNotice('');
     } finally {
@@ -187,24 +184,11 @@ export default function App() {
               onRenamePerson={(person_name) => updateBoard('a', { person_name })}
             />
 
-            {/* Conexión central */}
-            <div className="flex md:flex-col items-center justify-center px-6 py-3 md:px-2 md:py-8 border-y md:border-y-0 border-[#EFECE6]">
-              {/* En móvil: línea horizontal compacta; en escritorio: línea horizontal con puntos + avión */}
-              <div className="flex items-center gap-2 w-full md:w-28 justify-center">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#CFCAC0] shrink-0" />
-                <div className="flex-1 border-t border-dashed border-[#D5D0C6]" />
-                <div className="flex flex-col items-center gap-1.5 px-1">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E7E5E0] bg-[#FAF9F6] text-[#73706A]">
-                    <Plane className="w-3.5 h-3.5 rotate-45" />
-                  </div>
-                  <span className="whitespace-nowrap rounded-full bg-[#F5F3EE] px-2.5 py-0.5 text-[11px] font-medium text-[#6B6760] tabular-clock">
-                    {timeDiffLabel}
-                  </span>
-                </div>
-                <div className="flex-1 border-t border-dashed border-[#D5D0C6]" />
-                <span className="h-1.5 w-1.5 rounded-full bg-[#CFCAC0] shrink-0" />
-              </div>
-            </div>
+            {/* Conexión central animada con GSAP */}
+            <FlightConnector
+              timeDiffLabel={timeDiffLabel}
+              flightTriggerKey={`${config.city_a_tz}|${config.city_b_tz}`}
+            />
 
             {/* Lado B */}
             <CityPanel
@@ -220,12 +204,9 @@ export default function App() {
           </div>
         </main>
 
-        {/* Caja de notas */}
+        {/* Caja única de nota editable con pie de página */}
         <NoteBox
-          personAName={config.person_a_name}
-          personBName={config.person_b_name}
           latestNote={latestNote}
-          recentNotes={recentNotes}
           now={now}
           sending={sendingNote}
           onSendNote={handleSendNote}

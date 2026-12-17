@@ -9,6 +9,7 @@ export default function CitySearch({
   onOpenChange,
   saving = false,
   align = 'left',
+  isDark = false,
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -117,18 +118,32 @@ export default function CitySearch({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         disabled={saving}
-        className="group inline-flex items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 text-left text-base sm:text-lg font-semibold text-[#1F1E1C] hover:bg-[#F3F1EC] focus:outline-none focus:ring-2 focus:ring-[#D6D2C9] transition-colors max-w-full"
+        className={`group inline-flex items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 text-left text-base sm:text-lg font-semibold focus:outline-none focus:ring-2 transition-colors max-w-full ${
+          isDark
+            ? 'text-[#F5F4F0] hover:bg-white/10 focus:ring-indigo-400/40'
+            : 'text-[#1F1E1C] hover:bg-[#F3F1EC] focus:ring-[#D6D2C9]'
+        }`}
         title="Cambiar ciudad"
       >
-        <MapPin className="w-4 h-4 shrink-0 text-[#8C877E] group-hover:text-[#1F1E1C] transition-colors" />
+        <MapPin
+          className={`w-4 h-4 shrink-0 transition-colors ${
+            isDark
+              ? 'text-[#98A3C0] group-hover:text-white'
+              : 'text-[#8C877E] group-hover:text-[#1F1E1C]'
+          }`}
+        />
         <span className="truncate">{cityName}</span>
         {saving ? (
-          <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-[#8C877E]" />
+          <Loader2
+            className={`w-3.5 h-3.5 shrink-0 animate-spin ${
+              isDark ? 'text-[#98A3C0]' : 'text-[#8C877E]'
+            }`}
+          />
         ) : (
           <ChevronDown
-            className={`w-4 h-4 shrink-0 text-[#8C877E] transition-transform duration-200 ${
-              open ? 'rotate-180' : ''
-            }`}
+            className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+              isDark ? 'text-[#98A3C0]' : 'text-[#8C877E]'
+            } ${open ? 'rotate-180' : ''}`}
           />
         )}
       </button>
