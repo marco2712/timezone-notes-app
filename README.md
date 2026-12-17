@@ -1,0 +1,81 @@
+# Bajo la misma luna
+
+Aplicación web minimalista de una sola pantalla para que dos personas en distintas ciudades puedan ver la hora actual de ambos en tiempo real y dejarse pequeñas notas.
+
+## Stack
+
+- **Frontend:** React (Vite) + Tailwind CSS + Lucide React
+- **Backend:** Vercel Serverless Functions (`/api`)
+- **Base de datos:** PostgreSQL en [Neon](https://neon.tech) (`@neondatabase/serverless`)
+- **Búsqueda de ciudades:** Open-Meteo Geocoding API
+- **Despliegue:** Vercel
+
+## Estructura del proyecto
+
+```text
+├── api/
+│   ├── _db.js          # Conexión centralizada a Neon (DATABASE_URL) y utilidades HTTP
+│   ├── board.js        # GET y PUT /api/board
+│   └── notes.js        # POST /api/notes
+├── db/
+│   └── schema.sql      # Tablas board_config y notes + datos iniciales (Turín y Cali)
+├── src/
+│   ├── components/
+│   │   ├── CityPanel.jsx
+│   │   ├── CitySearch.jsx
+│   │   ├── CitySkyline.jsx
+│   │   └── NoteBox.jsx
+│   ├── utils/
+│   │   └── time.js
+│   ├── App.jsx
+│   ├── index.css
+│   └── main.jsx
+├── .env.example
+├── vercel.json
+└── package.json
+```
+
+## Configuración inicial
+
+### 1. Base de datos en Neon
+
+1. Crea un proyecto en [Neon](https://console.neon.tech).
+2. Abre el **SQL Editor** en Neon y ejecuta el contenido de `db/schema.sql`.
+3. Copia la cadena de conexión (`DATABASE_URL`).
+
+### 2. Variables de entorno locales
+
+Crea un archivo `.env.local` (o `.env`) basado en `.env.example`:
+
+```bash
+cp .env.example .env.local
+```
+
+Y pega tu `DATABASE_URL` de Neon:
+
+```env
+DATABASE_URL="postgresql://usuario:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require"
+```
+
+### 3. Instalar dependencias
+
+```bash
+npm install
+```
+
+## Desarrollo local
+
+Para ejecutar tanto el frontend de Vite como las Vercel Serverless Functions (`/api`) juntos en local, usa **Vercel CLI**:
+
+```bash
+npm install -g vercel
+vercel dev
+```
+
+> Si solo quieres previsualizar la interfaz del frontend sin backend ni base de datos, puedes ejecutar `npm run dev` (la app mostrará Turín y Cali por defecto).
+
+## Despliegue en Vercel
+
+1. Sube el repositorio a GitHub / GitLab / Bitbucket e impórtalo en [Vercel](https://vercel.com), o ejecuta `vercel --prod`.
+2. Añade la variable de entorno `DATABASE_URL` en **Project Settings → Environment Variables**.
+3. Despliega. `vercel.json` ya está configurado para servir el build de Vite y enrutar `/api/*` a las funciones serverless.

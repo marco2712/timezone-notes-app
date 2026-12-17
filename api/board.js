@@ -1,0 +1,197 @@
+import { getSql, isValidTimeZone, parseJsonBody, sendJson } from './_db.js';
+
+export default async function handler(req, res) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Allow', 'GET, PUT, OPTIONS');
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === 'GET') {
+    try {
+      const sql = getSql();
+
+      let configs = await sql`
+        SELECT
+          id,
+          person_a_name,
+          city_a_name,
+          city_a_tz,
+          person_b_name,
+          city_b_name,
+          city_b_tz,
+          updated_at
+        FROM board_config
+        WHERE id = 1
+        LIMIT 1
+      `;
+
+      if (configs.length === 0) {
+        configs = await sql`
+          INSERT INTO board_config (
+            id, person_a_name, city_a_name, city_a_tz,
+            person_b_name, city_b_name, city_b_tz
+          )
+          VALUES (
+            1, 'Persona A', 'Turín, IT', 'Europe/Rome',
+            'Persona B', 'Cali, CO', 'America/Bogota'
+          )
+          ON CONFLICT (id) DO NOTHING
+          RETURNING
+            id, person_a_name, city_a_name, city_a_tz,
+            person_b_name, city_b_name, city_b_tz, updated_at
+        `;
+      }
+
+      const recentNotes = await sql`
+        SELECT id, author_name, content, created_at
+        FROM notes
+        ORDER BY created_at DESC, id DESC
+        LIMIT 5
+      `;
+
+      return sendJson(res, 200, {
+        config: configs[0] || null,
+        latestNote: recentNotes[0] || null,
+        recentNotes,
+      });
+    } catch (error) {
+      console.error('GET /api/board error:', error);
+      return sendJson(res, 500, {
+        error: 'No se pudo cargar la configuración del tablero.',
+      });
+    }
+  }
+
+  if (req.method === 'PUT') {
+    let body;
+    try {
+      body = await parseJsonBody(req);
+    } catch {
+      return sendJson(res, 400, { error: 'JSON inválido en el cuerpo de la petición.' });
+    }
+
+    const updates = {};
+
+    // Soporte para formato { side: 'a' | 'b', city_name, city_tz, person_name }
+    if (body.side === 'a' || body.side === 'b') {
+      const prefix = body.side;
+      if (body.city_name !== undefined) updates[`city_${prefix}_name`] = body.city_name;
+      if (body.city_tz !== undefined) updates[`city_${prefix}_tz`] = body.city_tz;
+      if (body.person_name !== undefined) updates[`person_${prefix}_name`] = body.person_name;
+    }
+
+    // Soporte para campos explícitos
+    const allowedFields = [
+      'person_a_name',
+      'city_a_name',
+      'city_a_tz',
+      'person_b_name',
+      'city_b_name',
+      'city_b_tz',
+    ];
+    for (const field of allowedFields) {
+      if (body[field] !== undefined) {
+        updates[field] = body[field];
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return sendJson(res, 400, {
+        error: 'Debes proporcionar al menos un campo válido para actualizar.',
+      });
+    }
+
+    // Validación de campos
+    for (const [key, value] of Object.entries(updates)) {
+      if (typeof value !== 'string' || !value.trim()) {
+        return sendJson(res, 400, { error: `El campo ${key} debe ser un texto no vacío.` });
+      }
+      const trimmed = value.trim();
+      if (key.endsWith('_tz')) {
+        if (!isValidTimeZone(trimmed)) {
+          return sendJson(res, 400, {
+            error: `La zona horaria IANA "${trimmed}" no es válida.`,
+          });
+        }
+      } else if (key.startsWith('person_') && trimmed.length > 60) {
+        return sendJson(res, 400, {
+          error: 'El nombre no puede superar los 60 caracteres.',
+        });
+      } else if (key.startsWith('city_') && trimmed.length > 120) {
+        return sendJson(res, 400, {
+          error: 'El nombre de la ciudad no puede superar los 120 caracteres.',
+        });
+      }
+      updates[key] = trimmed;
+    }
+
+    try {
+      const sql = getSql();
+
+      const existingRows = await sql`
+        SELECT
+          person_a_name, city_a_name, city_a_tz,
+          person_b_name, city_b_name, city_b_tz
+        FROM board_config
+        WHERE id = 1
+        LIMIT 1
+      `;
+
+      const current = existingRows[0] || {
+        person_a_name: 'Persona A',
+        city_a_name: 'Turín, IT',
+        city_a_tz: 'Europe/Rome',
+        person_b_name: 'Persona B',
+        city_b_name: 'Cali, CO',
+        city_b_tz: 'America/Bogota',
+      };
+
+      const next = {
+        person_a_name: updates.person_a_name ?? current.person_a_name,
+        city_a_name: updates.city_a_name ?? current.city_a_name,
+        city_a_tz: updates.city_a_tz ?? current.city_a_tz,
+        person_b_name: updates.person_b_name ?? current.person_b_name,
+        city_b_name: updates.city_b_name ?? current.city_b_name,
+        city_b_tz: updates.city_b_tz ?? current.city_b_tz,
+      };
+
+      const updated = await sql`
+        INSERT INTO board_config (
+          id, person_a_name, city_a_name, city_a_tz,
+          person_b_name, city_b_name, city_b_tz, updated_at
+        )
+        VALUES (
+          1,
+          ${next.person_a_name},
+          ${next.city_a_name},
+          ${next.city_a_tz},
+          ${next.person_b_name},
+          ${next.city_b_name},
+          ${next.city_b_tz},
+          NOW()
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          person_a_name = EXCLUDED.person_a_name,
+          city_a_name = EXCLUDED.city_a_name,
+          city_a_tz = EXCLUDED.city_a_tz,
+          person_b_name = EXCLUDED.person_b_name,
+          city_b_name = EXCLUDED.city_b_name,
+          city_b_tz = EXCLUDED.city_b_tz,
+          updated_at = NOW()
+        RETURNING
+          id, person_a_name, city_a_name, city_a_tz,
+          person_b_name, city_b_name, city_b_tz, updated_at
+      `;
+
+      return sendJson(res, 200, { config: updated[0] });
+    } catch (error) {
+      console.error('PUT /api/board error:', error);
+      return sendJson(res, 500, {
+        error: 'No se pudo actualizar la configuración del tablero.',
+      });
+    }
+  }
+
+  res.setHeader('Allow', 'GET, PUT, OPTIONS');
+  return sendJson(res, 405, { error: `Método ${req.method} no permitido.` });
+}

@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #f8f7f4;
+    color: #1f1e1c;
+  }
+}
+
+.tabular-clock {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
