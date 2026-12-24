@@ -1,31 +1,95 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Clock, Loader2, PenLine, RotateCcw, Send } from 'lucide-react';
-import { formatNoteFullTimestamp, formatNoteTimestamp } from '../utils/time.js';
+import {
+  formatNoteFullTimestamp,
+  formatNoteTimestamp,
+  getUtcOffsetMinutes,
+} from '../utils/time.js';
 
 const MAX_LENGTH = 280;
 
+function getSideStorageKey(boardSlug) {
+  return `bajo_luna_side_${boardSlug || 'board'}`;
+}
+
+function getSavedSide(boardSlug) {
+  if (typeof window === 'undefined' || !boardSlug) return null;
+  try {
+    const val = window.localStorage.getItem(getSideStorageKey(boardSlug));
+    return val === 'a' || val === 'b' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSide(boardSlug, side) {
+  if (typeof window === 'undefined' || !boardSlug || (side !== 'a' && side !== 'b')) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(getSideStorageKey(boardSlug), side);
+  } catch {
+    // Ignorar si localStorage no está disponible
+  }
+}
+
+function detectSideByTimeZone(cityATz, cityBTz, now = new Date()) {
+  if (typeof Intl === 'undefined' || !cityATz || !cityBTz) return null;
+  let deviceTz = '';
+  try {
+    deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    return null;
+  }
+  if (!deviceTz) return null;
+
+  // 1. Coincidencia exacta de zona horaria IANA
+  const exactA = deviceTz === cityATz;
+  const exactB = deviceTz === cityBTz;
+  if (exactA && !exactB) return 'a';
+  if (exactB && !exactA) return 'b';
+
+  // 2. Coincidencia única por desfase UTC (ej. Madrid vs Roma cuando la otra persona está en América)
+  const offsetDevice = getUtcOffsetMinutes(now, deviceTz);
+  const offsetA = getUtcOffsetMinutes(now, cityATz);
+  const offsetB = getUtcOffsetMinutes(now, cityBTz);
+  if (offsetA !== offsetB) {
+    if (offsetDevice === offsetA) return 'a';
+    if (offsetDevice === offsetB) return 'b';
+  }
+
+  return null;
+}
+
 export default function NoteBox({
+  boardSlug,
   latestNote,
   now,
   personAName = 'Persona A',
   personBName = 'Persona B',
+  cityATz,
+  cityBTz,
   isDark = false,
   sending,
   onSendNote,
 }) {
   const authorA = personAName?.trim() || 'Persona A';
   const authorB = personBName?.trim() || 'Persona B';
-  const authors =
-    authorA.toLowerCase() === authorB.toLowerCase()
-      ? [authorA]
-      : [authorA, authorB];
-  // null = cerrado | 'choose' = elegir Camila o Antonio | 'write' = escribir nota
+  const authorOptions = [
+    { side: 'a', name: authorA },
+    { side: 'b', name: authorB },
+  ];
+
+  // null = cerrado | 'choose' = elegir persona (solo si no se pudo detectar) | 'write' = escribir nota
   const [step, setStep] = useState(null);
-  const [selectedAuthor, setSelectedAuthor] = useState('');
+  const [selectedSide, setSelectedSide] = useState(null);
   const [draft, setDraft] = useState('');
   const [formError, setFormError] = useState('');
 
   const textareaRef = useRef(null);
+
+  const selectedAuthor =
+    selectedSide === 'b' ? authorB : selectedSide === 'a' ? authorA : '';
 
   useEffect(() => {
     if (step === 'write') {
@@ -33,22 +97,40 @@ export default function NoteBox({
     }
   }, [step]);
 
-  function startFlow() {
-    setDraft('');
-    setSelectedAuthor('');
-    setFormError('');
-    setStep('choose');
+  function resolveKnownSide() {
+    const saved = getSavedSide(boardSlug);
+    if (saved) return saved;
+    const detected = detectSideByTimeZone(cityATz, cityBTz, now);
+    if (detected) {
+      saveSide(boardSlug, detected);
+      return detected;
+    }
+    return null;
   }
 
-  function handleSelectAuthor(name) {
-    setSelectedAuthor(name);
+  function startFlow() {
+    setDraft('');
+    setFormError('');
+    const knownSide = resolveKnownSide();
+    if (knownSide) {
+      setSelectedSide(knownSide);
+      setStep('write');
+    } else {
+      setSelectedSide(null);
+      setStep('choose');
+    }
+  }
+
+  function handleSelectSide(side) {
+    saveSide(boardSlug, side);
+    setSelectedSide(side);
     setFormError('');
     setStep('write');
   }
 
   function closeFlow() {
     setDraft('');
-    setSelectedAuthor('');
+    setSelectedSide(null);
     setFormError('');
     setStep(null);
   }
@@ -177,18 +259,18 @@ export default function NoteBox({
           </p>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-            {authors.map((name) => (
+            {authorOptions.map((option) => (
               <button
-                key={name}
+                key={option.side}
                 type="button"
-                onClick={() => handleSelectAuthor(name)}
+                onClick={() => handleSelectSide(option.side)}
                 className={`min-w-[116px] rounded-xl px-5 py-2.5 text-sm font-medium border transition-colors ${
                   isDark
                     ? 'border-[#2E3C61] bg-[#1B243B] text-[#F4F3EE] hover:bg-[#E8ECF8] hover:text-[#111728]'
                     : 'border-[#E7E5E0] bg-[#FAF9F6] text-[#1F1E1C] hover:bg-[#1F1E1C] hover:text-white'
                 }`}
               >
-                {name}
+                {option.name}
               </button>
             ))}
           </div>

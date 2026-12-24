@@ -352,10 +352,13 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
 
         {/* Caja única de nota editable con pie de página */}
         <NoteBox
+          boardSlug={boardSlug}
           latestNote={latestNote}
           now={now}
           personAName={config.person_a_name}
           personBName={config.person_b_name}
+          cityATz={config.city_a_tz}
+          cityBTz={config.city_b_tz}
           isDark={isDark}
           sending={sendingNote}
           onSendNote={handleSendNote}
