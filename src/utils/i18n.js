@@ -139,6 +139,26 @@ const TRANSLATIONS = {
     noMessagesFilter: 'No se encontraron mensajes con ese filtro.',
     errLoadAdmin: 'No se pudieron cargar los datos.',
     errDeleteRecord: 'No se pudo eliminar el registro.',
+    // Footer & Privacy
+    allRightsReserved: 'Todos los derechos reservados.',
+    privacyPolicy: 'Política de privacidad',
+    privacyUpdated: 'Última actualización: 2026',
+    privacyIntro:
+      'En Bajo la misma luna respetamos y protegemos tu privacidad. Toda la información que proporcionas es estrictamente confidencial.',
+    privacySections: [
+      {
+        title: '1. Confidencialidad',
+        body: 'Todos los datos e información suministrados por los usuarios se tratan de manera confidencial y se mantienen protegidos para preservar su privacidad.',
+      },
+      {
+        title: '2. Uso exclusivo de los usuarios',
+        body: 'La información ingresada es de uso exclusivo de los propios usuarios. No vendemos, alquilamos ni compartimos tus datos con terceros ni los utilizamos con fines comerciales o publicitarios.',
+      },
+      {
+        title: '3. Propiedad y control',
+        body: 'Tus datos te pertenecen en todo momento. Puedes actualizarlos cuando lo desees o solicitar su eliminación completa en cualquier momento.',
+      },
+    ],
   },
 
   en: {
@@ -271,6 +291,26 @@ const TRANSLATIONS = {
     noMessagesFilter: 'No messages match this filter.',
     errLoadAdmin: 'Could not load data.',
     errDeleteRecord: 'Could not delete the record.',
+    // Footer & Privacy
+    allRightsReserved: 'All rights reserved.',
+    privacyPolicy: 'Privacy Policy',
+    privacyUpdated: 'Last updated: 2026',
+    privacyIntro:
+      'At Under the Same Moon we respect and protect your privacy. All information you provide is kept strictly confidential.',
+    privacySections: [
+      {
+        title: '1. Confidentiality',
+        body: 'All data and information provided by users is treated confidentially and kept private.',
+      },
+      {
+        title: '2. Exclusive use by users',
+        body: 'The information you provide is strictly for the personal use of the users themselves. We do not sell, rent, or share your data with third parties, nor use it for commercial or advertising purposes.',
+      },
+      {
+        title: '3. Ownership and control',
+        body: 'Your information belongs to you at all times. You may update it whenever you wish or request its permanent removal at any time.',
+      },
+    ],
   },
 
   it: {
@@ -403,6 +443,26 @@ const TRANSLATIONS = {
     noMessagesFilter: 'Nessun messaggio trovato con questo filtro.',
     errLoadAdmin: 'Impossibile caricare i dati.',
     errDeleteRecord: 'Impossibile eliminare il elemento.',
+    // Footer & Privacy
+    allRightsReserved: 'Tutti i diritti riservati.',
+    privacyPolicy: 'Informativa sulla privacy',
+    privacyUpdated: 'Ultimo aggiornamento: 2026',
+    privacyIntro:
+      'In Sotto la stessa luna rispettiamo e proteggiamo la tua privacy. Tutte le informazioni fornite sono strettamente riservate.',
+    privacySections: [
+      {
+        title: '1. Riservatezza',
+        body: 'Tutti i dati e le informazioni forniti dagli utenti sono trattati con la massima riservatezza per tutelare la loro privacy.',
+      },
+      {
+        title: '2. Uso esclusivo degli utenti',
+        body: 'Le informazioni inserite sono destinate esclusivamente all’uso personale degli utenti stessi. Non vendiamo, cediamo né condividiamo i tuoi dati con terzi e non li utilizziamo a fini commerciali o pubblicitari.',
+      },
+      {
+        title: '3. Proprietà e controllo',
+        body: 'I tuoi dati ti appartengono sempre. Puoi aggiornarli quando desideri o richiederne la rimozione completa in qualsiasi momento.',
+      },
+    ],
   },
 
   fr: {
@@ -535,6 +595,26 @@ const TRANSLATIONS = {
     noMessagesFilter: 'Aucun message ne correspond à ce filtre.',
     errLoadAdmin: 'Impossible de charger les données.',
     errDeleteRecord: 'Impossible de supprimer cet élément.',
+    // Footer & Privacy
+    allRightsReserved: 'Tous droits réservés.',
+    privacyPolicy: 'Politique de confidentialité',
+    privacyUpdated: 'Dernière mise à jour : 2026',
+    privacyIntro:
+      'Chez Sous la même lune, nous respectons et protégeons votre vie privée. Toutes les informations fournies sont strictement confidentielles.',
+    privacySections: [
+      {
+        title: '1. Confidentialité',
+        body: 'Toutes les données et informations fournies par les utilisateurs sont traitées de manière strictement confidentielle afin de préserver leur vie privée.',
+      },
+      {
+        title: '2. Usage exclusif des utilisateurs',
+        body: 'Les informations saisies sont réservées exclusivement à l’usage personnel des utilisateurs eux-mêmes. Nous ne vendons, ne louons ni ne partageons vos données avec des tiers et ne les utilisons à aucune fin commerciale ou publicitaire.',
+      },
+      {
+        title: '3. Propriété et contrôle',
+        body: 'Vos données vous appartiennent à tout moment. Vous pouvez les modifier quand vous le souhaitez ou demander leur suppression définitive à tout moment.',
+      },
+    ],
   },
 
   pt: {
@@ -667,6 +747,26 @@ const TRANSLATIONS = {
     noMessagesFilter: 'Nenhuma mensagem encontrada com esse filtro.',
     errLoadAdmin: 'Não foi possível carregar os dados.',
     errDeleteRecord: 'Não foi possível excluir o registro.',
+    // Footer & Privacy
+    allRightsReserved: 'Todos os direitos reservados.',
+    privacyPolicy: 'Política de privacidade',
+    privacyUpdated: 'Última atualização: 2026',
+    privacyIntro:
+      'Em Sob a mesma lua respeitamos e protegemos a sua privacidade. Todas as informações fornecidas são estritamente confidenciais.',
+    privacySections: [
+      {
+        title: '1. Confidencialidade',
+        body: 'Todos os dados e informações fornecidos pelos usuários são tratados com total confidencialidade para preservar a sua privacidade.',
+      },
+      {
+        title: '2. Uso exclusivo dos usuários',
+        body: 'As informações inseridas são de uso exclusivo dos próprios usuários. Não vendemos, alugamos nem compartilhamos seus dados com terceiros, nem os utilizamos para fins comerciais ou publicitários.',
+      },
+      {
+        title: '3. Propriedade e controle',
+        body: 'Seus dados pertencem a você o tempo todo. Você pode atualizá-los quando desejar ou solicitar sua remoção completa a qualquer momento.',
+      },
+    ],
   },
 };
 

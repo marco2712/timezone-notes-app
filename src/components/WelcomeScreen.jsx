@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Loader2, LogIn } from 'lucide-react';
+import AppFooter from './AppFooter.jsx';
 import CitySearch from './CitySearch.jsx';
 import MoonPhaseViewer from './MoonPhaseViewer.jsx';
 import { formatTemplate, getTranslations } from '../utils/i18n.js';
@@ -96,7 +97,7 @@ function PinCodeInput({
   );
 }
 
-export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoard }) {
+export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoard, onNavigate }) {
   const t = getTranslations(lang);
 
   // Por defecto solo se muestra el acceso; el formulario de crear aparece únicamente al pedirlo
@@ -468,6 +469,8 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
             </form>
           )}
         </main>
+
+        <AppFooter isDark={isDark} lang={lang} onNavigate={onNavigate} />
       </div>
     </div>
   );

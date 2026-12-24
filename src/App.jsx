@@ -1,17 +1,28 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
+import AppFooter from './components/AppFooter.jsx';
 import CityPanel from './components/CityPanel.jsx';
 import FlightConnector, { MobileFlightConnector } from './components/FlightConnector.jsx';
 import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
 import NoteBox from './components/NoteBox.jsx';
+import PrivacyPolicy from './components/PrivacyPolicy.jsx';
 import WelcomeScreen from './components/WelcomeScreen.jsx';
 import { detectUserLanguage, getTranslations } from './utils/i18n.js';
 import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
 
 const POLL_INTERVAL_MS = 15000;
 const REMEMBERED_BOARD_KEY = 'bajo_luna_board_slug';
-const RESERVED_PATHS = new Set(['admin', 'api', 'b', 'default', 'login', 'assets']);
+const RESERVED_PATHS = new Set([
+  'admin',
+  'api',
+  'b',
+  'default',
+  'login',
+  'assets',
+  'privacy',
+  'privacidad',
+]);
 
 function getRememberedBoardSlug() {
   if (typeof window === 'undefined') return '';
@@ -52,6 +63,9 @@ function parseRoute(pathname = '/') {
   if (clean === '/admin' || clean.startsWith('/admin/')) {
     return { view: 'admin', slug: null };
   }
+  if (clean === '/privacy' || clean === '/privacidad') {
+    return { view: 'privacy', slug: null };
+  }
   if (clean === '/') {
     return { view: 'welcome', slug: null };
   }
@@ -62,7 +76,7 @@ function parseRoute(pathname = '/') {
   return { view: 'board', slug: decodeURIComponent(segments[0]) };
 }
 
-function CoupleBoard({ boardSlug, isDark, lang, locale, onLeaveBoard }) {
+function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard }) {
   const t = getTranslations(lang);
   const [config, setConfig] = useState(null);
   const [latestNote, setLatestNote] = useState(null);
@@ -385,6 +399,8 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onLeaveBoard }) {
             {t.switchCouple}
           </button>
         </div>
+
+        <AppFooter isDark={isDark} lang={lang} onNavigate={onNavigate} />
       </div>
     </div>
   );
@@ -469,6 +485,15 @@ export default function App() {
     navigate('/');
   }, [navigate]);
 
+  const handlePrivacyBack = useCallback(() => {
+    const saved = getRememberedBoardSlug();
+    if (saved) {
+      navigate(`/${saved}`);
+    } else {
+      navigate('/');
+    }
+  }, [navigate]);
+
   const route = parseRoute(pathname);
 
   if (route.view === 'admin') {
@@ -482,12 +507,23 @@ export default function App() {
     );
   }
 
+  if (route.view === 'privacy') {
+    return (
+      <PrivacyPolicy
+        isDark={isDark}
+        lang={langInfo.lang}
+        onBack={handlePrivacyBack}
+      />
+    );
+  }
+
   if (route.view === 'welcome') {
     return (
       <WelcomeScreen
         isDark={isDark}
         lang={langInfo.lang}
         onEnterBoard={handleEnterBoard}
+        onNavigate={navigate}
       />
     );
   }
@@ -498,6 +534,7 @@ export default function App() {
       isDark={isDark}
       lang={langInfo.lang}
       locale={langInfo.locale}
+      onNavigate={navigate}
       onLeaveBoard={handleLeaveBoard}
     />
   );

@@ -3,7 +3,16 @@ import { neon } from '@neondatabase/serverless';
 let cachedSql = null;
 let schemaReady = false;
 
-export const RESERVED_SLUGS = new Set(['admin', 'api', 'b', 'default', 'login', 'assets']);
+export const RESERVED_SLUGS = new Set([
+  'admin',
+  'api',
+  'b',
+  'default',
+  'login',
+  'assets',
+  'privacy',
+  'privacidad',
+]);
 
 export function getSql() {
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
