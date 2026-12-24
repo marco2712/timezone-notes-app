@@ -2,9 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Loader2, LogIn } from 'lucide-react';
 import CitySearch from './CitySearch.jsx';
 import MoonPhaseViewer from './MoonPhaseViewer.jsx';
+import { formatTemplate, getTranslations } from '../utils/i18n.js';
 import { getLocalIsoDate } from '../utils/time.js';
 
-function PinCodeInput({ value, onChange, isDark, autoFocus = false, disabled = false }) {
+function PinCodeInput({
+  value,
+  onChange,
+  isDark,
+  lang = 'es',
+  autoFocus = false,
+  disabled = false,
+}) {
+  const t = getTranslations(lang);
   const inputsRef = useRef([]);
   const digits = [0, 1, 2, 3].map((idx) => value[idx] || '');
 
@@ -72,7 +81,7 @@ function PinCodeInput({ value, onChange, isDark, autoFocus = false, disabled = f
           maxLength={4}
           disabled={disabled}
           value={digit}
-          aria-label={`Dígito ${idx + 1} del código`}
+          aria-label={formatTemplate(t.pinDigitAria, { n: idx + 1 })}
           onChange={(e) => setDigitAt(idx, e.target.value)}
           onKeyDown={(e) => handleKeyDown(idx, e)}
           onFocus={(e) => e.target.select()}
@@ -87,7 +96,9 @@ function PinCodeInput({ value, onChange, isDark, autoFocus = false, disabled = f
   );
 }
 
-export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
+export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoard }) {
+  const t = getTranslations(lang);
+
   // Por defecto solo se muestra el acceso; el formulario de crear aparece únicamente al pedirlo
   const [mode, setMode] = useState('enter'); // 'enter' | 'create'
 
@@ -122,7 +133,7 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
     if (entering) return;
 
     if (!/^\d{4}$/.test(enterCode)) {
-      setEnterError('Ingresa los 4 dígitos de tu código.');
+      setEnterError(t.errEnterPin4);
       return;
     }
 
@@ -140,15 +151,18 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
       });
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
-        throw new Error('La API /api/board no está activa (usa vercel dev o despliega en Vercel).');
+        throw new Error(t.errBoardApiOffline);
       }
       const data = await response.json();
+      if (response.status === 404) {
+        throw new Error(t.errCodeNotFound);
+      }
       if (!response.ok || !data.slug) {
-        throw new Error(data.error || 'No encontramos ninguna pareja con ese código.');
+        throw new Error(t.errVerifyCode);
       }
       onEnterBoard(data.slug);
     } catch (err) {
-      setEnterError(err.message || 'No se pudo verificar el código.');
+      setEnterError(err.message || t.errVerifyCode);
     } finally {
       setEntering(false);
     }
@@ -162,15 +176,15 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
     const cleanB = personB.trim();
 
     if (!cleanA || !cleanB) {
-      setCreateError('Escribe los dos nombres para crear la pareja.');
+      setCreateError(t.errEnterTwoNames);
       return;
     }
     if (!cityA || !cityB) {
-      setCreateError('Elige las dos ciudades en el buscador.');
+      setCreateError(t.errSelectTwoCities);
       return;
     }
     if (!/^\d{4}$/.test(createCode)) {
-      setCreateError('Ingresa un código de exactamente 4 dígitos.');
+      setCreateError(t.errCreatePin4);
       return;
     }
 
@@ -198,15 +212,18 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
       });
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
-        throw new Error('La API /api/board no está activa (usa vercel dev o despliega en Vercel).');
+        throw new Error(t.errBoardApiOffline);
       }
       const data = await response.json();
+      if (response.status === 409) {
+        throw new Error(t.errCodeInUse);
+      }
       if (!response.ok || !data.slug) {
-        throw new Error(data.error || 'No se pudo crear la pareja.');
+        throw new Error(t.errCreateCouple);
       }
       onEnterBoard(data.slug);
     } catch (err) {
-      setCreateError(err.message || 'No se pudo crear la pareja.');
+      setCreateError(err.message || t.errCreateCouple);
     } finally {
       setCreating(false);
     }
@@ -237,20 +254,20 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
       >
         {/* Luna grande centrada en la pantalla de bienvenida */}
         <header className="flex flex-col items-center justify-center">
-          <MoonPhaseViewer date={todayIso} isDark={isDark} size="large" />
+          <MoonPhaseViewer date={todayIso} isDark={isDark} size="large" lang={lang} />
         </header>
 
         {/* Tarjeta principal */}
         <main className={`rounded-2xl border shadow-sm transition-colors duration-500 ${cardClass}`}>
-          {/* VISTA POR DEFECTO: INGRESAR A BAJO LA MISMA LUNA */}
+          {/* VISTA POR DEFECTO: INGRESAR */}
           {mode === 'enter' && (
             <form onSubmit={handleEnterSubmit} className="p-6 sm:p-8 space-y-6 text-center">
               <div className="space-y-1.5">
                 <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
-                  Ingresa a Bajo la misma luna
+                  {t.enterTitle}
                 </h2>
                 <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
-                  Escribe tu código de 4 dígitos
+                  {t.enterSubtitle}
                 </p>
               </div>
 
@@ -258,6 +275,7 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                 value={enterCode}
                 onChange={setEnterCode}
                 isDark={isDark}
+                lang={lang}
                 autoFocus
                 disabled={entering}
               />
@@ -277,11 +295,11 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                   ) : (
                     <LogIn className="w-4 h-4" />
                   )}
-                  <span>Ingresar</span>
+                  <span>{t.enterButton}</span>
                 </button>
 
                 <p className={`text-xs ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
-                  ¿No tienes cuenta?{' '}
+                  {t.noAccountPrompt}{' '}
                   <button
                     type="button"
                     onClick={() => switchMode('create')}
@@ -289,14 +307,14 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                       isDark ? 'text-[#DCE2F2] hover:text-white' : 'text-[#1F1E1C] hover:text-[#4A4742]'
                     }`}
                   >
-                    Crear pareja
+                    {t.createCoupleLink}
                   </button>
                 </p>
               </div>
             </form>
           )}
 
-          {/* VISTA SECUNDARIA: FORMULARIO DE CREAR PAREJA (SOLO AL ELEGIR CREAR) */}
+          {/* VISTA SECUNDARIA: FORMULARIO DE CREAR PAREJA */}
           {mode === 'create' && (
             <form onSubmit={handleCreateSubmit} className="p-5 sm:p-7 space-y-6">
               <div className="flex items-center justify-between gap-2">
@@ -308,16 +326,16 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                   }`}
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Volver</span>
+                  <span>{t.back}</span>
                 </button>
               </div>
 
               <div className="text-center space-y-1">
                 <h2 className="text-base sm:text-lg font-semibold tracking-tight">
-                  Crea tu cuenta en Bajo la misma luna
+                  {t.createTitle}
                 </h2>
                 <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
-                  Escribe sus dos nombres, elige sus ciudades y define un código de 4 dígitos
+                  {t.createSubtitle}
                 </p>
               </div>
 
@@ -333,7 +351,7 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                       isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
                     }`}
                   >
-                    Persona 1
+                    {t.person1}
                   </span>
 
                   <input
@@ -342,17 +360,18 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                     maxLength={60}
                     value={personA}
                     onChange={(e) => setPersonA(e.target.value)}
-                    placeholder="Nombre (ej. Sofía)"
+                    placeholder={t.namePlaceholder1}
                     className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none transition-colors ${inputClass}`}
                   />
 
                   <div className="pt-0.5">
                     <span className={`block text-[11px] mb-1 ${isDark ? 'text-[#7F8CAE]' : 'text-[#8C877E]'}`}>
-                      Ciudad
+                      {t.cityLabel}
                     </span>
                     <CitySearch
-                      cityName={cityA ? cityA.city_name : 'Elegir ciudad'}
+                      cityName={cityA ? cityA.city_name : t.chooseCity}
                       isDark={isDark}
+                      lang={lang}
                       onSelect={(selected) => setCityA(selected)}
                     />
                     {cityA?.city_tz && (
@@ -374,7 +393,7 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                       isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
                     }`}
                   >
-                    Persona 2
+                    {t.person2}
                   </span>
 
                   <input
@@ -383,17 +402,18 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                     maxLength={60}
                     value={personB}
                     onChange={(e) => setPersonB(e.target.value)}
-                    placeholder="Nombre (ej. Mateo)"
+                    placeholder={t.namePlaceholder2}
                     className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none transition-colors ${inputClass}`}
                   />
 
                   <div className="pt-0.5">
                     <span className={`block text-[11px] mb-1 ${isDark ? 'text-[#7F8CAE]' : 'text-[#8C877E]'}`}>
-                      Ciudad
+                      {t.cityLabel}
                     </span>
                     <CitySearch
-                      cityName={cityB ? cityB.city_name : 'Elegir ciudad'}
+                      cityName={cityB ? cityB.city_name : t.chooseCity}
                       isDark={isDark}
+                      lang={lang}
                       align="right"
                       onSelect={(selected) => setCityB(selected)}
                     />
@@ -413,18 +433,19 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                     isDark ? 'text-[#B5C0DC]' : 'text-[#5C5852]'
                   }`}
                 >
-                  Código de acceso (4 dígitos)
+                  {t.accessCodeLabel}
                 </label>
 
                 <PinCodeInput
                   value={createCode}
                   onChange={setCreateCode}
                   isDark={isDark}
+                  lang={lang}
                   disabled={creating}
                 />
 
                 <p className={`text-[11px] ${isDark ? 'text-[#7F8CAE]' : 'text-[#9C978E]'}`}>
-                  Usa este código para volver a ingresar luego
+                  {t.accessCodeHint}
                 </p>
               </div>
 
@@ -442,7 +463,7 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                 ) : (
                   <ArrowRight className="w-4 h-4" />
                 )}
-                <span>Crear pareja</span>
+                <span>{t.createCoupleButton}</span>
               </button>
             </form>
           )}

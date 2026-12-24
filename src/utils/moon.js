@@ -1,3 +1,5 @@
+import { getTranslations } from './i18n.js';
+
 const RAD = Math.PI / 180;
 const DAY_MS = 1000 * 60 * 60 * 24;
 const J1970 = 2440588;
@@ -64,9 +66,9 @@ function moonCoords(d) {
 
 /**
  * Calcula matemáticamente la iluminación lunar, fase (0..1), edad en días
- * y nombre de la fase en español para una fecha dada (algoritmo de Jean Meeus / SunCalc).
+ * y nombre de la fase en el idioma detectado (algoritmo de Jean Meeus / SunCalc).
  */
-export function getMoonIllumination(date = new Date()) {
+export function getMoonIllumination(date = new Date(), lang = 'es') {
   const safeDate =
     typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
       ? new Date(`${date}T12:00:00Z`)
@@ -105,19 +107,28 @@ export function getMoonIllumination(date = new Date()) {
     illuminationPercent: Math.round(fraction * 100),
     phase,
     ageDays: Number(ageDays.toFixed(1)),
-    phaseName: getMoonPhaseNameEs(phase),
+    phaseName: getMoonPhaseName(phase, lang),
   };
 }
 
+export function getMoonPhaseKey(phase) {
+  if (phase < 0.03 || phase >= 0.97) return 'new';
+  if (phase < 0.22) return 'waxingCrescent';
+  if (phase < 0.28) return 'firstQuarter';
+  if (phase < 0.47) return 'waxingGibbous';
+  if (phase < 0.53) return 'full';
+  if (phase < 0.72) return 'waningGibbous';
+  if (phase < 0.78) return 'lastQuarter';
+  return 'waningCrescent';
+}
+
+export function getMoonPhaseName(phase, lang = 'es') {
+  const t = getTranslations(lang);
+  return t.moonPhases[getMoonPhaseKey(phase)];
+}
+
 export function getMoonPhaseNameEs(phase) {
-  if (phase < 0.03 || phase >= 0.97) return 'Luna nueva';
-  if (phase < 0.22) return 'Luna creciente';
-  if (phase < 0.28) return 'Cuarto creciente';
-  if (phase < 0.47) return 'Gibosa creciente';
-  if (phase < 0.53) return 'Luna llena';
-  if (phase < 0.72) return 'Gibosa menguante';
-  if (phase < 0.78) return 'Cuarto menguante';
-  return 'Luna menguante';
+  return getMoonPhaseName(phase, 'es');
 }
 
 export function getHemisphereOrientation(lat = 0) {

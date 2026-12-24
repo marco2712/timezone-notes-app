@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
+import { getTranslations } from '../utils/i18n.js';
 import {
   buildLitMoonPath,
   getHemisphereOrientation,
@@ -8,7 +9,7 @@ import {
 // Caché en memoria en el cliente para evitar llamadas repetidas
 const clientMoonCache = new Map();
 
-function MoonFallbackSvg({ phase, orientation, isDark }) {
+function MoonFallbackSvg({ phase, orientation, isDark, ariaLabel }) {
   const clipId = useId();
   const litPath = buildLitMoonPath(phase, 50, 50, 44);
   const isSouthUp = orientation === 'south-up';
@@ -18,7 +19,7 @@ function MoonFallbackSvg({ phase, orientation, isDark }) {
       viewBox="0 0 100 100"
       className="w-full h-full block"
       role="img"
-      aria-label="Representación gráfica de la fase lunar"
+      aria-label={ariaLabel}
     >
       <defs>
         <clipPath id={clipId}>
@@ -79,7 +80,9 @@ export function MoonPhaseViewer({
   lon = 7.6869,
   isDark = false,
   size = 'default',
+  lang = 'es',
 }) {
+  const t = getTranslations(lang);
   const roundedLat = Number(Number(lat ?? 45.07).toFixed(2));
   const roundedLon = Number(Number(lon ?? 7.69).toFixed(2));
   const orientation = getHemisphereOrientation(roundedLat);
@@ -89,7 +92,7 @@ export function MoonPhaseViewer({
   const [imageBroken, setImageBroken] = useState(false);
   const [loading, setLoading] = useState(() => !clientMoonCache.has(cacheKey));
 
-  const moonInfo = useMemo(() => getMoonIllumination(date), [date]);
+  const moonInfo = useMemo(() => getMoonIllumination(date, lang), [date, lang]);
 
   useEffect(() => {
     setImageBroken(false);
@@ -162,7 +165,7 @@ export function MoonPhaseViewer({
         {showRemoteImage ? (
           <img
             src={moonImage}
-            alt={`Fase lunar: ${moonInfo.phaseName}`}
+            alt={`${t.moonPhaseLabel}: ${moonInfo.phaseName}`}
             onError={() => setImageBroken(true)}
             className="w-full h-full object-cover scale-[1.18]"
           />
@@ -171,6 +174,7 @@ export function MoonPhaseViewer({
             phase={moonInfo.phase}
             orientation={orientation}
             isDark={isDark}
+            ariaLabel={t.moonPhaseAria}
           />
         )}
 
@@ -188,7 +192,7 @@ export function MoonPhaseViewer({
             isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
           }`}
         >
-          Fase lunar
+          {t.moonPhaseLabel}
         </p>
         <h1
           className={`text-sm sm:text-base font-semibold tracking-tight transition-colors ${

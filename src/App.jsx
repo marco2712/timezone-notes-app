@@ -6,6 +6,7 @@ import FlightConnector, { MobileFlightConnector } from './components/FlightConne
 import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
 import NoteBox from './components/NoteBox.jsx';
 import WelcomeScreen from './components/WelcomeScreen.jsx';
+import { detectUserLanguage, getTranslations } from './utils/i18n.js';
 import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
 
 const POLL_INTERVAL_MS = 15000;
@@ -61,7 +62,8 @@ function parseRoute(pathname = '/') {
   return { view: 'board', slug: decodeURIComponent(segments[0]) };
 }
 
-function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
+function CoupleBoard({ boardSlug, isDark, lang, locale, onLeaveBoard }) {
+  const t = getTranslations(lang);
   const [config, setConfig] = useState(null);
   const [latestNote, setLatestNote] = useState(null);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -86,7 +88,7 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
       const response = await fetch(url, { cache: 'no-store' });
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
-        throw new Error('La API /api/board no está activa (usa vercel dev o despliega en Vercel).');
+        throw new Error(t.errBoardApiOffline);
       }
       const data = await response.json();
       if (response.status === 404 || data.notFound) {
@@ -98,7 +100,7 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
         return;
       }
       if (!response.ok) {
-        throw new Error(data.error || `Error del servidor (HTTP ${response.status})`);
+        throw new Error(data.error || t.errOffline);
       }
       setNotFound(false);
       if (data.config) {
@@ -110,11 +112,11 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
       setLatestNote(data.latestNote ?? null);
       setStatusNotice('');
     } catch (err) {
-      setStatusNotice(err.message || 'Sin conexión con el servidor. Mostrando estado local.');
+      setStatusNotice(err.message || t.errOffline);
     } finally {
       setInitialLoading(false);
     }
-  }, [boardSlug]);
+  }, [boardSlug, t.errBoardApiOffline, t.errOffline]);
 
   // Reiniciar estado al cambiar de tablero (slug)
   useEffect(() => {
@@ -169,18 +171,18 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
       });
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
-        throw new Error('Cambio aplicado solo en local: /api/board no está disponible.');
+        throw new Error(t.errLocalOnly);
       }
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || `Error al guardar cambios (HTTP ${response.status})`);
+        throw new Error(data.error || t.errSaveBoard);
       }
       if (data.config) {
         setConfig(data.config);
       }
       setStatusNotice('');
     } catch (err) {
-      setStatusNotice(err.message || 'No se pudo guardar el cambio en el servidor.');
+      setStatusNotice(err.message || t.errSaveBoard);
     } finally {
       setSavingSide(null);
     }
@@ -196,7 +198,7 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data.error || 'No se pudo guardar la nota.');
+        throw new Error(data.error || t.noteSaveError);
       }
       if (data.note) {
         setLatestNote(data.note);
@@ -216,7 +218,7 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
       >
         <div className="flex items-center gap-2.5 text-sm opacity-75">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Cargando espacio...</span>
+          <span>{t.loadingSpace}</span>
         </div>
       </div>
     );
@@ -236,11 +238,11 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
               : 'border-[#E7E5E0] bg-white shadow-black/[0.02]'
           }`}
         >
-          <h1 className="text-lg font-semibold tracking-tight">Espacio no encontrado</h1>
+          <h1 className="text-lg font-semibold tracking-tight">{t.spaceNotFound}</h1>
           <p className={`text-sm ${isDark ? 'text-[#96A2C2]' : 'text-[#73706A]'}`}>
             {statusNotice || (
               <>
-                No existe ninguna pareja registrada con el enlace{' '}
+                {t.spaceNotFoundDesc}{' '}
                 <code className="font-mono text-xs">/{boardSlug}</code>.
               </>
             )}
@@ -255,7 +257,7 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
                   : 'bg-[#1F1E1C] text-white hover:bg-[#35332F]'
               }`}
             >
-              Ir al inicio
+              {t.goHome}
             </button>
           </div>
         </div>
@@ -282,6 +284,7 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
             lat={moonLat}
             lon={moonLon}
             isDark={isDark}
+            lang={lang}
           />
 
           {statusNotice && (
@@ -324,6 +327,8 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
               timeZone={config.city_a_tz}
               now={now}
               isDark={isDark}
+              lang={lang}
+              locale={locale}
               saving={savingSide === 'a'}
               onSelectCity={(city) => updateBoard('a', city)}
               onRenamePerson={(person_name) => updateBoard('a', { person_name })}
@@ -343,6 +348,8 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
               timeZone={config.city_b_tz}
               now={now}
               isDark={isDark}
+              lang={lang}
+              locale={locale}
               saving={savingSide === 'b'}
               onSelectCity={(city) => updateBoard('b', city)}
               onRenamePerson={(person_name) => updateBoard('b', { person_name })}
@@ -360,6 +367,8 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
           cityATz={config.city_a_tz}
           cityBTz={config.city_b_tz}
           isDark={isDark}
+          lang={lang}
+          locale={locale}
           sending={sendingNote}
           onSendNote={handleSendNote}
         />
@@ -373,7 +382,7 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
               isDark ? 'text-[#6E7A9C] hover:text-[#DCE2F2]' : 'text-[#A39E95] hover:text-[#4A4742]'
             }`}
           >
-            Cambiar de pareja
+            {t.switchCouple}
           </button>
         </div>
       </div>
@@ -383,6 +392,7 @@ function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
 
 export default function App() {
   const [isDark, setIsDark] = useState(getSystemPrefersDark);
+  const [langInfo, setLangInfo] = useState(() => detectUserLanguage());
   const [pathname, setPathname] = useState(() => {
     if (typeof window === 'undefined') return '/';
     const current = window.location.pathname || '/';
@@ -396,6 +406,22 @@ export default function App() {
     }
     return current;
   });
+
+  // Escuchar cambios de idioma del navegador y sincronizar <html lang> y título
+  useEffect(() => {
+    const t = getTranslations(langInfo.lang);
+    document.documentElement.lang = langInfo.lang;
+    document.title = t.appName;
+  }, [langInfo.lang]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    function handleLanguageChange() {
+      setLangInfo(detectUserLanguage());
+    }
+    window.addEventListener('languagechange', handleLanguageChange);
+    return () => window.removeEventListener('languagechange', handleLanguageChange);
+  }, []);
 
   // Escuchar en vivo los cambios del tema claro/oscuro del sistema operativo
   useEffect(() => {
@@ -446,13 +472,21 @@ export default function App() {
   const route = parseRoute(pathname);
 
   if (route.view === 'admin') {
-    return <AdminPanel isDark={isDark} onNavigate={navigate} />;
+    return (
+      <AdminPanel
+        isDark={isDark}
+        lang={langInfo.lang}
+        locale={langInfo.locale}
+        onNavigate={navigate}
+      />
+    );
   }
 
   if (route.view === 'welcome') {
     return (
       <WelcomeScreen
         isDark={isDark}
+        lang={langInfo.lang}
         onEnterBoard={handleEnterBoard}
       />
     );
@@ -462,6 +496,8 @@ export default function App() {
     <CoupleBoard
       boardSlug={route.slug}
       isDark={isDark}
+      lang={langInfo.lang}
+      locale={langInfo.locale}
       onLeaveBoard={handleLeaveBoard}
     />
   );

@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import CitySearch from './CitySearch.jsx';
+import { getTranslations } from '../utils/i18n.js';
 import { formatNoteFullTimestamp, formatNoteTimestamp } from '../utils/time.js';
 
 const STORAGE_TOKEN_KEY = 'bajo_luna_admin_token';
@@ -60,7 +61,9 @@ function getBoardPath(slug) {
   return `/${slug}`;
 }
 
-export default function AdminPanel({ isDark = false, onNavigate }) {
+export default function AdminPanel({ isDark = false, lang = 'es', locale = 'es-ES', onNavigate }) {
+  const t = getTranslations(lang);
+
   const [token, setToken] = useState(() => {
     try {
       return sessionStorage.getItem(STORAGE_TOKEN_KEY) || '';
@@ -126,28 +129,28 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
         });
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) {
-          throw new Error('La API /api/admin no está activa (usa vercel dev o despliega en Vercel).');
+          throw new Error(t.adminApiOffline);
         }
         const data = await res.json();
         if (res.status === 401) {
           persistToken('');
           setAuthenticated(false);
-          setAuthError('Tu sesión expiró. Vuelve a iniciar sesión.');
+          setAuthError(t.adminSessionExpired);
           return;
         }
         if (!res.ok) {
-          throw new Error(data.error || `Error al cargar el panel (HTTP ${res.status})`);
+          throw new Error(data.error || t.errLoadAdmin);
         }
         setBoards(Array.isArray(data.boards) ? data.boards : []);
         setNotes(Array.isArray(data.notes) ? data.notes : []);
         setStats(data.stats || { totalBoards: 0, totalNotes: 0 });
       } catch (err) {
-        setDataError(err.message || 'No se pudieron cargar los datos.');
+        setDataError(err.message || t.errLoadAdmin);
       } finally {
         setLoadingData(false);
       }
     },
-    [token, persistToken]
+    [token, persistToken, t.adminApiOffline, t.adminSessionExpired, t.errLoadAdmin]
   );
 
   // Verificar estado inicial de configuración y sesión
@@ -163,7 +166,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
         });
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) {
-          throw new Error('La API /api/admin no está activa (usa vercel dev o despliega en Vercel).');
+          throw new Error(t.adminApiOffline);
         }
         const data = await res.json();
         if (!active) return;
@@ -176,7 +179,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
         }
       } catch (err) {
         if (active) {
-          setAuthError(err.message || 'No se pudo conectar con /api/admin.');
+          setAuthError(err.message || t.adminApiOffline);
         }
       } finally {
         if (active) setCheckingAuth(false);
@@ -202,23 +205,23 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
       });
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
-        throw new Error('La API /api/admin no está disponible en este entorno.');
+        throw new Error(t.adminApiOffline);
       }
       const data = await res.json();
       if (res.status === 503) {
         setConfigured(false);
-        setAuthError(data.error || 'ADMIN_PASSWORD no está configurada.');
+        setAuthError(t.adminConfigMissingTitle);
         return;
       }
-      if (!res.ok || !data.token) {
-        throw new Error(data.error || 'Contraseña incorrecta.');
+      if (res.status === 401 || !res.ok || !data.token) {
+        throw new Error(t.adminWrongPassword);
       }
       persistToken(data.token);
       setAuthenticated(true);
       setPassword('');
       await fetchAdminData(data.token);
     } catch (err) {
-      setAuthError(err.message || 'No se pudo iniciar sesión.');
+      setAuthError(err.message || t.adminWrongPassword);
     } finally {
       setLoginLoading(false);
     }
@@ -309,16 +312,16 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         handleLogout();
-        setAuthError('Tu sesión expiró. Inicia sesión de nuevo.');
+        setAuthError(t.adminSessionExpired);
         return;
       }
       if (!res.ok) {
-        throw new Error(data.error || 'No se pudo guardar la pareja.');
+        throw new Error(data.error || t.errCreateCouple);
       }
       setFormOpen(false);
       await fetchAdminData();
     } catch (err) {
-      setFormError(err.message || 'No se pudo guardar la pareja.');
+      setFormError(err.message || t.errCreateCouple);
     } finally {
       setSavingBoard(false);
     }
@@ -336,16 +339,16 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         handleLogout();
-        setAuthError('Tu sesión expiró. Inicia sesión de nuevo.');
+        setAuthError(t.adminSessionExpired);
         return;
       }
       if (!res.ok) {
-        throw new Error(data.error || 'No se pudo eliminar el registro.');
+        throw new Error(data.error || t.errDeleteRecord);
       }
       setConfirmDelete(null);
       await fetchAdminData();
     } catch (err) {
-      setDataError(err.message || 'No se pudo eliminar.');
+      setDataError(err.message || t.errDeleteRecord);
     } finally {
       setDeletingKey('');
     }
@@ -358,7 +361,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
       setCopiedSlug(slug);
       setTimeout(() => setCopiedSlug((prev) => (prev === slug ? '' : prev)), 1800);
     } catch {
-      window.prompt('Copia este enlace:', fullUrl);
+      window.prompt(t.copyPrompt, fullUrl);
     }
   }
 
@@ -405,7 +408,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
       >
         <div className="flex items-center gap-2.5 text-sm opacity-75">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Cargando panel de administración...</span>
+          <span>{t.adminLoading}</span>
         </div>
       </div>
     );
@@ -429,20 +432,15 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-base font-semibold">Falta configurar ADMIN_PASSWORD</h1>
+              <h1 className="text-base font-semibold">{t.adminConfigMissingTitle}</h1>
               <p className={`text-xs ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`}>
-                Protección requerida para /admin
+                {t.adminConfigMissingSub}
               </p>
             </div>
           </div>
 
           <p className={`text-sm leading-relaxed ${isDark ? 'text-[#B5C0DC]' : 'text-[#5C5852]'}`}>
-            Para proteger los mensajes y la gestión de parejas, añade la variable de entorno{' '}
-            <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-black/10">
-              ADMIN_PASSWORD
-            </code>{' '}
-            en <strong>Vercel → Project Settings → Environment Variables</strong> (o en tu{' '}
-            <code className="font-mono text-xs">.env.local</code>) y vuelve a desplegar.
+            {t.adminConfigMissingDesc}
           </p>
 
           <button
@@ -451,7 +449,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
             className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium border transition-colors ${subtleBtnClass}`}
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Volver a la aplicación</span>
+            <span>{t.backToApp}</span>
           </button>
         </div>
       </div>
@@ -480,9 +478,9 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
             >
               <Lock className="w-5 h-5" />
             </div>
-            <h1 className="pt-2 text-lg font-semibold tracking-tight">Administración</h1>
+            <h1 className="pt-2 text-lg font-semibold tracking-tight">{t.adminLoginTitle}</h1>
             <p className={`text-xs ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`}>
-              Ingresa tu contraseña para ver mensajes y gestionar parejas
+              {t.adminLoginSubtitle}
             </p>
           </div>
 
@@ -491,7 +489,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               htmlFor="admin-password"
               className={`block text-xs font-medium ${isDark ? 'text-[#B5C0DC]' : 'text-[#5C5852]'}`}
             >
-              Contraseña de administrador
+              {t.adminPasswordLabel}
             </label>
             <input
               id="admin-password"
@@ -513,7 +511,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-40 transition-colors ${primaryBtnClass}`}
             >
               {loginLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Entrar al panel</span>
+              <span>{t.adminEnterButton}</span>
             </button>
 
             <button
@@ -524,7 +522,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               }`}
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Volver a la app</span>
+              <span>{t.backToApp}</span>
             </button>
           </div>
         </form>
@@ -544,10 +542,10 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg sm:text-xl font-semibold tracking-tight">
-              Panel de administración
+              {t.adminTitle}
             </h1>
             <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
-              Gestiona parejas, enlaces privados, zonas horarias y todos los mensajes
+              {t.adminSubtitle}
             </p>
           </div>
 
@@ -557,10 +555,10 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               onClick={() => fetchAdminData()}
               disabled={loadingData}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${subtleBtnClass}`}
-              title="Recargar datos"
+              title={t.refresh}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Actualizar</span>
+              <span className="hidden sm:inline">{t.refresh}</span>
             </button>
 
             <button
@@ -569,7 +567,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${subtleBtnClass}`}
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>App</span>
+              <span>{t.app}</span>
             </button>
 
             <button
@@ -578,7 +576,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${subtleBtnClass}`}
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Salir</span>
+              <span className="hidden sm:inline">{t.logout}</span>
             </button>
           </div>
         </header>
@@ -588,7 +586,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
           <div className={`rounded-2xl border p-4 sm:p-5 shadow-sm ${cardClass}`}>
             <div className="flex items-center justify-between">
               <span className={`text-xs font-medium ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`}>
-                Parejas / espacios
+                {t.couplesSpaces}
               </span>
               <Users className={`w-4 h-4 ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`} />
             </div>
@@ -600,7 +598,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
           <div className={`rounded-2xl border p-4 sm:p-5 shadow-sm ${cardClass}`}>
             <div className="flex items-center justify-between">
               <span className={`text-xs font-medium ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`}>
-                Mensajes guardados
+                {t.savedMessages}
               </span>
               <MessageSquare className={`w-4 h-4 ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`} />
             </div>
@@ -635,7 +633,9 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               }`}
             >
               <Users className="w-4 h-4" />
-              <span>Parejas ({boards.length})</span>
+              <span>
+                {t.tabCouples} ({boards.length})
+              </span>
             </button>
 
             <button
@@ -650,7 +650,9 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               }`}
             >
               <MessageSquare className="w-4 h-4" />
-              <span>Mensajes ({notes.length})</span>
+              <span>
+                {t.tabMessages} ({notes.length})
+              </span>
             </button>
           </div>
 
@@ -661,7 +663,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs sm:text-sm font-medium shadow-sm transition-colors ${primaryBtnClass}`}
             >
               <Plus className="w-4 h-4" />
-              <span>Nueva pareja</span>
+              <span>{t.newCouple}</span>
             </button>
           )}
         </div>
@@ -677,7 +679,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
               >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm sm:text-base font-semibold">
-                    {formMode === 'edit' ? 'Editar pareja' : 'Crear nueva pareja'}
+                    {formMode === 'edit' ? t.editCouple : t.createNewCouple}
                   </h2>
                   <button
                     type="button"
@@ -685,7 +687,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                     className={`p-1 rounded-lg ${
                       isDark ? 'text-[#8C98B8] hover:text-white' : 'text-[#8C877E] hover:text-[#1F1E1C]'
                     }`}
-                    aria-label="Cerrar formulario"
+                    aria-label={t.closeForm}
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -700,26 +702,27 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                     }`}
                   >
                     <p className={`text-[11px] font-semibold uppercase tracking-[0.12em] ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`}>
-                      Persona A
+                      {t.personA}
                     </p>
                     <div>
-                      <label className="block text-xs mb-1 opacity-80">Nombre</label>
+                      <label className="block text-xs mb-1 opacity-80">{t.nameLabel}</label>
                       <input
                         type="text"
                         required
                         maxLength={60}
                         value={form.person_a_name}
                         onChange={(e) => updateFormField('person_a_name', e.target.value)}
-                        placeholder="Ej. Sofía"
+                        placeholder={t.namePlaceholder1}
                         className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${inputClass}`}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs mb-1 opacity-80">Ciudad y zona horaria</label>
+                      <label className="block text-xs mb-1 opacity-80">{t.cityAndTimezone}</label>
                       <div className="pt-0.5">
                         <CitySearch
                           cityName={form.city_a_name}
                           isDark={isDark}
+                          lang={lang}
                           onSelect={(city) =>
                             setForm((prev) => ({
                               ...prev,
@@ -744,26 +747,27 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                     }`}
                   >
                     <p className={`text-[11px] font-semibold uppercase tracking-[0.12em] ${isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'}`}>
-                      Persona B
+                      {t.personB}
                     </p>
                     <div>
-                      <label className="block text-xs mb-1 opacity-80">Nombre</label>
+                      <label className="block text-xs mb-1 opacity-80">{t.nameLabel}</label>
                       <input
                         type="text"
                         required
                         maxLength={60}
                         value={form.person_b_name}
                         onChange={(e) => updateFormField('person_b_name', e.target.value)}
-                        placeholder="Ej. Mateo"
+                        placeholder={t.namePlaceholder2}
                         className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${inputClass}`}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs mb-1 opacity-80">Ciudad y zona horaria</label>
+                      <label className="block text-xs mb-1 opacity-80">{t.cityAndTimezone}</label>
                       <div className="pt-0.5">
                         <CitySearch
                           cityName={form.city_b_name}
                           isDark={isDark}
+                          lang={lang}
                           align="right"
                           onSelect={(city) =>
                             setForm((prev) => ({
@@ -787,7 +791,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs mb-1 opacity-80">
-                      Enlace privado para esta pareja
+                      {t.privateLinkLabel}
                     </label>
                     <div className="flex items-center gap-2">
                       <span
@@ -814,7 +818,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
 
                   <div>
                     <label className="block text-xs mb-1 opacity-80">
-                      Código de acceso (4 dígitos)
+                      {t.accessCodeLabel}
                     </label>
                     <input
                       type="text"
@@ -844,7 +848,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                     disabled={savingBoard}
                     className={`rounded-xl border px-4 py-2 text-xs font-medium transition-colors ${subtleBtnClass}`}
                   >
-                    Cancelar
+                    {t.cancel}
                   </button>
                   <button
                     type="submit"
@@ -852,7 +856,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                     className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium disabled:opacity-50 transition-colors ${primaryBtnClass}`}
                   >
                     {savingBoard && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{formMode === 'edit' ? 'Guardar cambios' : 'Crear pareja'}</span>
+                    <span>{formMode === 'edit' ? t.saveChanges : t.createCoupleButton}</span>
                   </button>
                 </div>
               </form>
@@ -923,13 +927,14 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                         >
                           <span>
                             {board.notes_count}{' '}
-                            {board.notes_count === 1 ? 'mensaje' : 'mensajes'}
+                            {board.notes_count === 1 ? t.messageSingular : t.messagePlural}
                           </span>
                           {board.last_note_at && (
                             <>
                               <span>·</span>
                               <span>
-                                Último: {formatNoteTimestamp(board.last_note_at)}
+                                {t.lastNotePrefix}{' '}
+                                {formatNoteTimestamp(board.last_note_at, new Date(), lang, locale)}
                               </span>
                             </>
                           )}
@@ -946,12 +951,12 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                           {copiedSlug === board.slug ? (
                             <>
                               <Check className="w-3.5 h-3.5 text-emerald-500" />
-                              <span>Copiado</span>
+                              <span>{t.copied}</span>
                             </>
                           ) : (
                             <>
                               <Copy className="w-3.5 h-3.5" />
-                              <span>Copiar link</span>
+                              <span>{t.copyLink}</span>
                             </>
                           )}
                         </button>
@@ -962,7 +967,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${subtleBtnClass}`}
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Abrir</span>
+                          <span>{t.open}</span>
                         </button>
 
                         <button
@@ -974,17 +979,17 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${subtleBtnClass}`}
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
-                          <span>Mensajes</span>
+                          <span>{t.tabMessages}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => openEditForm(board)}
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${subtleBtnClass}`}
-                          title="Editar pareja"
+                          title={t.editCouple}
                         >
                           <Pencil className="w-3.5 h-3.5" />
-                          <span>Editar</span>
+                          <span>{t.edit}</span>
                         </button>
 
                         {isConfirming ? (
@@ -996,14 +1001,14 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                               className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
                             >
                               {isDeleting && <Loader2 className="w-3 h-3 animate-spin" />}
-                              <span>Eliminar</span>
+                              <span>{t.delete}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDelete(null)}
                               className={`rounded-lg border px-2 py-1.5 text-xs ${subtleBtnClass}`}
                             >
-                              No
+                              {t.no}
                             </button>
                           </div>
                         ) : (
@@ -1015,7 +1020,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                                 ? 'border-red-500/25 text-red-300 hover:bg-red-500/15'
                                 : 'border-red-200 text-red-600 hover:bg-red-50'
                             }`}
-                            title="Eliminar pareja y sus mensajes"
+                            title={t.deleteCoupleTitle}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1028,14 +1033,14 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
 
               {!loadingData && boards.length === 0 && (
                 <p className={`text-center py-8 text-sm ${isDark ? 'text-[#7F8CAE]' : 'text-[#8C877E]'}`}>
-                  Todavía no hay parejas registradas.
+                  {t.noCouplesYet}
                 </p>
               )}
             </div>
           </div>
         )}
 
-        {/* TAB 2: VISOR DE TODOS LOS MENSAJES */}
+        {/* TAB 2: VISOR DE TODOS LOS MENSAJES (las notas se muestran en su idioma original sin traducir) */}
         {activeTab === 'notes' && (
           <div className="space-y-4">
             {/* Barra de filtro y búsqueda */}
@@ -1050,7 +1055,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                   type="text"
                   value={searchNotes}
                   onChange={(e) => setSearchNotes(e.target.value)}
-                  placeholder="Buscar por mensaje, autor o pareja..."
+                  placeholder={t.searchMessagesPlaceholder}
                   className={`w-full rounded-xl border pl-9 pr-3 py-2 text-sm focus:outline-none ${inputClass}`}
                 />
               </div>
@@ -1059,9 +1064,11 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                 value={selectedBoardFilter}
                 onChange={(e) => setSelectedBoardFilter(e.target.value)}
                 className={`rounded-xl border px-3 py-2 text-sm focus:outline-none ${inputClass}`}
-                aria-label="Filtrar mensajes por pareja"
+                aria-label={t.filterByCoupleAria}
               >
-                <option value="all">Todas las parejas ({notes.length})</option>
+                <option value="all">
+                  {t.allCouples} ({notes.length})
+                </option>
                 {boards.map((board) => (
                   <option key={board.id} value={String(board.id)}>
                     {board.person_a_name} &amp; {board.person_b_name} ({board.notes_count})
@@ -1076,8 +1083,8 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                 const isConfirming =
                   confirmDelete?.type === 'note' && confirmDelete?.id === note.id;
                 const isDeleting = deletingKey === `note:${note.id}`;
-                const postedLabel = formatNoteTimestamp(note.created_at);
-                const fullLabel = formatNoteFullTimestamp(note.created_at);
+                const postedLabel = formatNoteTimestamp(note.created_at, new Date(), lang, locale);
+                const fullLabel = formatNoteFullTimestamp(note.created_at, lang, locale);
 
                 return (
                   <article
@@ -1135,14 +1142,14 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                               className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-red-700 disabled:opacity-50"
                             >
                               {isDeleting && <Loader2 className="w-3 h-3 animate-spin" />}
-                              <span>Borrar</span>
+                              <span>{t.deleteShort}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDelete(null)}
                               className={`rounded-lg border px-2 py-1 text-[11px] ${subtleBtnClass}`}
                             >
-                              No
+                              {t.no}
                             </button>
                           </div>
                         ) : (
@@ -1154,8 +1161,8 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                                 ? 'text-[#7F8CAE] hover:text-red-300 hover:bg-red-500/15'
                                 : 'text-[#9C978E] hover:text-red-600 hover:bg-red-50'
                             }`}
-                            title="Eliminar mensaje"
-                            aria-label="Eliminar mensaje"
+                            title={t.deleteMessageTitle}
+                            aria-label={t.deleteMessageTitle}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1168,7 +1175,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
 
               {!loadingData && filteredNotes.length === 0 && (
                 <div className={`rounded-2xl border p-8 text-center text-sm ${cardClass} ${isDark ? 'text-[#7F8CAE]' : 'text-[#8C877E]'}`}>
-                  No se encontraron mensajes con ese filtro.
+                  {t.noMessagesFilter}
                 </div>
               )}
             </div>

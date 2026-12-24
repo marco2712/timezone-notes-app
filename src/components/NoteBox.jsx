@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Clock, Loader2, PenLine, RotateCcw, Send } from 'lucide-react';
+import { formatTemplate, getTranslations } from '../utils/i18n.js';
 import {
   formatNoteFullTimestamp,
   formatNoteTimestamp,
@@ -65,16 +66,19 @@ export default function NoteBox({
   boardSlug,
   latestNote,
   now,
-  personAName = 'Persona A',
-  personBName = 'Persona B',
+  personAName = '',
+  personBName = '',
   cityATz,
   cityBTz,
   isDark = false,
+  lang = 'es',
+  locale = 'es-ES',
   sending,
   onSendNote,
 }) {
-  const authorA = personAName?.trim() || 'Persona A';
-  const authorB = personBName?.trim() || 'Persona B';
+  const t = getTranslations(lang);
+  const authorA = personAName?.trim() || t.personAFallback;
+  const authorB = personBName?.trim() || t.personBFallback;
   const authorOptions = [
     { side: 'a', name: authorA },
     { side: 'b', name: authorB },
@@ -148,7 +152,7 @@ export default function NoteBox({
       });
       closeFlow();
     } catch (err) {
-      setFormError(err.message || 'No se pudo guardar la nota.');
+      setFormError(err.message || t.noteSaveError);
     }
   }
 
@@ -160,12 +164,12 @@ export default function NoteBox({
   }
 
   const remaining = MAX_LENGTH - draft.length;
-  const postedLabel = formatNoteTimestamp(latestNote?.created_at, now);
-  const postedFullLabel = formatNoteFullTimestamp(latestNote?.created_at);
+  const postedLabel = formatNoteTimestamp(latestNote?.created_at, now, lang, locale);
+  const postedFullLabel = formatNoteFullTimestamp(latestNote?.created_at, lang, locale);
 
   return (
     <section className="space-y-4">
-      {/* Box superior: muestra el último mensaje, su autor y la hora de publicación */}
+      {/* Box superior: muestra el último mensaje sin traducir, su autor y la hora localizada */}
       <div
         className={`rounded-2xl border shadow-sm overflow-hidden transition-colors duration-500 ${
           isDark
@@ -188,7 +192,7 @@ export default function NoteBox({
                 isDark ? 'text-[#6E7A9C]' : 'text-[#A8A39A]'
               }`}
             >
-              Todavía no hay ningún mensaje. Escribe la primera nota aquí abajo.
+              {t.noNotesYet}
             </p>
           )}
         </div>
@@ -236,7 +240,7 @@ export default function NoteBox({
             }`}
           >
             <PenLine className="w-4 h-4" />
-            <span>Escribir nueva nota</span>
+            <span>{t.writeNewNote}</span>
           </button>
         </div>
       )}
@@ -255,7 +259,7 @@ export default function NoteBox({
               isDark ? 'text-[#DCE2F2]' : 'text-[#1F1E1C]'
             }`}
           >
-            ¿Quién escribe la nota?
+            {t.whoWritesNote}
           </p>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
@@ -284,7 +288,7 @@ export default function NoteBox({
                 : 'text-[#8C877E] hover:text-[#1F1E1C]'
             }`}
           >
-            Cancelar
+            {t.cancel}
           </button>
         </div>
       )}
@@ -320,7 +324,7 @@ export default function NoteBox({
                   : 'text-[#8C877E] hover:text-[#1F1E1C]'
               }`}
             >
-              Cambiar persona
+              {t.changePerson}
             </button>
           </div>
 
@@ -331,7 +335,7 @@ export default function NoteBox({
             maxLength={MAX_LENGTH}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleTextareaKeyDown}
-            placeholder={`Escribe tu nota, ${selectedAuthor}...`}
+            placeholder={formatTemplate(t.writeNotePlaceholder, { name: selectedAuthor })}
             className={`w-full resize-none bg-transparent text-base leading-relaxed focus:outline-none ${
               isDark
                 ? 'text-[#F4F3EE] placeholder:text-[#6E7A9C]'
@@ -372,7 +376,7 @@ export default function NoteBox({
                 }`}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Cancelar</span>
+                <span>{t.cancel}</span>
               </button>
               <button
                 type="submit"
@@ -388,7 +392,7 @@ export default function NoteBox({
                 ) : (
                   <Send className="w-3.5 h-3.5" />
                 )}
-                <span>Guardar nota</span>
+                <span>{t.saveNote}</span>
               </button>
             </div>
           </div>

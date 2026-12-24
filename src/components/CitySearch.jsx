@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Loader2, MapPin, Search, X } from 'lucide-react';
+import { formatTemplate, getTranslations } from '../utils/i18n.js';
 
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 
@@ -10,7 +11,9 @@ export default function CitySearch({
   saving = false,
   align = 'left',
   isDark = false,
+  lang = 'es',
 }) {
+  const t = getTranslations(lang);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -76,10 +79,10 @@ export default function CitySearch({
       try {
         const url = `${GEOCODING_URL}?name=${encodeURIComponent(
           trimmed
-        )}&count=6&language=es&format=json`;
+        )}&count=6&language=${encodeURIComponent(lang)}&format=json`;
         const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) {
-          throw new Error('Error al buscar ciudades');
+          throw new Error(t.citySearchError);
         }
         const data = await response.json();
         const items = Array.isArray(data.results)
@@ -88,7 +91,7 @@ export default function CitySearch({
         setResults(items);
       } catch (err) {
         if (err.name !== 'AbortError') {
-          setError('No se pudo conectar con el buscador de ciudades.');
+          setError(t.citySearchError);
           setResults([]);
         }
       } finally {
@@ -100,7 +103,7 @@ export default function CitySearch({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, open]);
+  }, [query, open, lang, t.citySearchError]);
 
   function handleSelectCity(item) {
     const suffix = item.country_code || item.country || '';
@@ -125,7 +128,7 @@ export default function CitySearch({
             ? 'text-[#F5F4F0] hover:bg-white/10 focus:ring-indigo-400/40'
             : 'text-[#1F1E1C] hover:bg-[#F3F1EC] focus:ring-[#D6D2C9]'
         }`}
-        title="Cambiar ciudad"
+        title={t.changeCity}
       >
         <MapPin
           className={`w-4 h-4 shrink-0 transition-colors ${
@@ -171,7 +174,7 @@ export default function CitySearch({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar cualquier ciudad..."
+              placeholder={t.searchCityPlaceholder}
               className={`w-full bg-transparent text-sm focus:outline-none ${
                 isDark
                   ? 'text-[#F4F3EE] placeholder:text-[#7682A3]'
@@ -187,7 +190,7 @@ export default function CitySearch({
                     ? 'text-[#7682A3] hover:text-white'
                     : 'text-[#A39E95] hover:text-[#1F1E1C]'
                 }`}
-                aria-label="Limpiar búsqueda"
+                aria-label={t.clearSearch}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -201,7 +204,7 @@ export default function CitySearch({
                   isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
                 }`}
               >
-                Escribe al menos 2 letras para buscar ciudades en todo el mundo.
+                {t.searchMinChars}
               </p>
             )}
 
@@ -212,7 +215,7 @@ export default function CitySearch({
                 }`}
               >
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Buscando ciudades...</span>
+                <span>{t.searchingCities}</span>
               </div>
             )}
 
@@ -226,7 +229,7 @@ export default function CitySearch({
                   isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
                 }`}
               >
-                No encontramos ciudades para «{query.trim()}».
+                {formatTemplate(t.noCitiesFound, { query: query.trim() })}
               </p>
             )}
 
