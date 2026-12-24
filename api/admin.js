@@ -2,6 +2,7 @@ import {
   ensureSchema,
   getQueryParams,
   getSql,
+  isValidAccessCode,
   isValidSlug,
   isValidTimeZone,
   normalizeSlug,
@@ -31,6 +32,7 @@ function validateBoardPayload(body, { requireSlug = true } = {}) {
   const lonB = body.city_b_lon !== undefined ? Number(body.city_b_lon) : -76.532;
 
   const rawSlug = typeof body.slug === 'string' ? normalizeSlug(body.slug) : '';
+  const accessCode = typeof body.access_code === 'string' ? body.access_code.trim() : '';
 
   if (requireSlug) {
     if (!rawSlug || rawSlug === 'default' || !isValidSlug(rawSlug)) {
@@ -40,6 +42,10 @@ function validateBoardPayload(body, { requireSlug = true } = {}) {
     }
   } else if (rawSlug && !isValidSlug(rawSlug)) {
     errors.push('El enlace (slug) no tiene un formato válido o usa una palabra reservada.');
+  }
+
+  if (!isValidAccessCode(accessCode)) {
+    errors.push('El código de acceso debe tener exactamente 4 dígitos numéricos.');
   }
 
   if (!personA || personA.length > 60) errors.push('El nombre de Persona A es obligatorio (máx. 60 caracteres).');
@@ -60,6 +66,7 @@ function validateBoardPayload(body, { requireSlug = true } = {}) {
   return {
     data: {
       slug: rawSlug,
+      access_code: accessCode,
       person_a_name: personA,
       city_a_name: cityA,
       city_a_tz: tzA,
@@ -139,17 +146,17 @@ export default async function handler(req, res) {
 
       const inserted = await sql`
         INSERT INTO boards (
-          slug,
+          slug, access_code,
           person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
           person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
         )
         VALUES (
-          ${d.slug},
+          ${d.slug}, ${d.access_code},
           ${d.person_a_name}, ${d.city_a_name}, ${d.city_a_tz}, ${d.city_a_lat}, ${d.city_a_lon},
           ${d.person_b_name}, ${d.city_b_name}, ${d.city_b_tz}, ${d.city_b_lat}, ${d.city_b_lon}
         )
         RETURNING
-          id, slug,
+          id, slug, access_code,
           person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
           person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
           created_at, updated_at
@@ -160,8 +167,11 @@ export default async function handler(req, res) {
       });
     } catch (error) {
       if (error?.code === '23505') {
+        const isCodeConflict = String(error?.constraint || error?.detail || '').includes('access_code');
         return sendJson(res, 409, {
-          error: `Ya existe una pareja con el enlace "/${validated.data.slug}". Elige otro.`,
+          error: isCodeConflict
+            ? `El código "${validated.data.access_code}" ya está en uso por otra pareja.`
+            : `Ya existe una pareja con el enlace "/${validated.data.slug}". Elige otro.`,
         });
       }
       console.error('POST /api/admin create_board error:', error);
@@ -191,6 +201,7 @@ export default async function handler(req, res) {
         SELECT
           b.id,
           b.slug,
+          b.access_code,
           b.person_a_name,
           b.city_a_name,
           b.city_a_tz,
@@ -305,6 +316,7 @@ export default async function handler(req, res) {
         UPDATE boards
         SET
           slug = ${nextSlug},
+          access_code = ${d.access_code},
           person_a_name = ${d.person_a_name},
           city_a_name = ${d.city_a_name},
           city_a_tz = ${d.city_a_tz},
@@ -318,7 +330,7 @@ export default async function handler(req, res) {
           updated_at = NOW()
         WHERE id = ${boardId}
         RETURNING
-          id, slug,
+          id, slug, access_code,
           person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
           person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
           created_at, updated_at
@@ -327,8 +339,11 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { board: updated[0] });
     } catch (error) {
       if (error?.code === '23505') {
+        const isCodeConflict = String(error?.constraint || error?.detail || '').includes('access_code');
         return sendJson(res, 409, {
-          error: `Ya existe otra pareja con el enlace "/${validated.data.slug}".`,
+          error: isCodeConflict
+            ? `El código "${validated.data.access_code}" ya está en uso por otra pareja.`
+            : `Ya existe otra pareja con el enlace "/${validated.data.slug}".`,
         });
       }
       console.error('PUT /api/admin error:', error);

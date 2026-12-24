@@ -4,6 +4,7 @@
 CREATE TABLE IF NOT EXISTS boards (
   id SERIAL PRIMARY KEY,
   slug TEXT UNIQUE NOT NULL,
+  access_code VARCHAR(4) UNIQUE,
   person_a_name TEXT NOT NULL DEFAULT 'Persona A',
   city_a_name TEXT NOT NULL DEFAULT 'Turín, IT',
   city_a_tz TEXT NOT NULL DEFAULT 'Europe/Rome',
@@ -17,6 +18,10 @@ CREATE TABLE IF NOT EXISTS boards (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_boards_access_code_unique
+  ON boards (access_code)
+  WHERE access_code IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS notes (
   id SERIAL PRIMARY KEY,
@@ -42,9 +47,10 @@ CREATE TABLE IF NOT EXISTS moon_phases (
 
 CREATE INDEX IF NOT EXISTS idx_moon_phases_lookup ON moon_phases (obs_date, lat, lon, orientation);
 
--- Tablero principal por defecto (Turín, IT y Cali, CO) accesible en "/"
+-- Tablero principal por defecto (Turín, IT y Cali, CO) accesible en "/default"
 INSERT INTO boards (
   slug,
+  access_code,
   person_a_name,
   city_a_name,
   city_a_tz,
@@ -58,6 +64,7 @@ INSERT INTO boards (
 )
 VALUES (
   'default',
+  '0000',
   'Persona A',
   'Turín, IT',
   'Europe/Rome',

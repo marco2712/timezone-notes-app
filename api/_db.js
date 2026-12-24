@@ -40,6 +40,10 @@ export function isValidSlug(slug) {
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug);
 }
 
+export function isValidAccessCode(code) {
+  return typeof code === 'string' && /^\d{4}$/.test(code.trim());
+}
+
 export function getQueryParams(req) {
   if (req.query && typeof req.query === 'object') {
     return req.query;
@@ -63,6 +67,7 @@ export async function ensureSchema(sql) {
     CREATE TABLE IF NOT EXISTS boards (
       id SERIAL PRIMARY KEY,
       slug TEXT UNIQUE NOT NULL,
+      access_code VARCHAR(4),
       person_a_name TEXT NOT NULL DEFAULT 'Persona A',
       city_a_name TEXT NOT NULL DEFAULT 'Turín, IT',
       city_a_tz TEXT NOT NULL DEFAULT 'Europe/Rome',
@@ -76,6 +81,14 @@ export async function ensureSchema(sql) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
+  `;
+
+  // Migración no destructiva: agregar columna access_code e índice único
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS access_code VARCHAR(4)`;
+  await sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_boards_access_code_unique
+    ON boards (access_code)
+    WHERE access_code IS NOT NULL
   `;
 
   // Migrar configuración previa desde board_config (si existía) al tablero 'default'
@@ -114,6 +127,34 @@ export async function ensureSchema(sql) {
     )
     ON CONFLICT (slug) DO NOTHING
   `;
+
+  // Asignar código de 4 dígitos único a tableros existentes que aún no tengan uno
+  const boardsWithoutCode = await sql`
+    SELECT id, slug FROM boards WHERE access_code IS NULL ORDER BY id ASC
+  `;
+  if (boardsWithoutCode.length > 0) {
+    const usedRows = await sql`
+      SELECT access_code FROM boards WHERE access_code IS NOT NULL
+    `;
+    const usedCodes = new Set(usedRows.map((r) => r.access_code));
+    for (const row of boardsWithoutCode) {
+      let candidate = row.slug === 'default' && !usedCodes.has('0000') ? '0000' : null;
+      let seq = 1000 + row.id;
+      while (!candidate) {
+        const str = String(seq % 10000).padStart(4, '0');
+        if (!usedCodes.has(str)) {
+          candidate = str;
+        } else {
+          seq += 1;
+        }
+      }
+      usedCodes.add(candidate);
+      await sql`
+        UPDATE boards SET access_code = ${candidate}
+        WHERE id = ${row.id} AND access_code IS NULL
+      `;
+    }
+  }
 
   await sql`
     CREATE TABLE IF NOT EXISTS notes (

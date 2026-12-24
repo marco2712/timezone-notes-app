@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
 import CityPanel from './components/CityPanel.jsx';
 import FlightConnector, { MobileFlightConnector } from './components/FlightConnector.jsx';
 import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
 import NoteBox from './components/NoteBox.jsx';
+import WelcomeScreen from './components/WelcomeScreen.jsx';
 import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
 
 const DEFAULT_CONFIG = {
@@ -33,7 +35,7 @@ function parseRoute(pathname = '/') {
     return { view: 'admin', slug: null };
   }
   if (clean === '/') {
-    return { view: 'board', slug: 'default' };
+    return { view: 'welcome', slug: null };
   }
   const segments = clean.split('/').filter(Boolean);
   if (segments[0] === 'b' && segments[1]) {
@@ -45,6 +47,7 @@ function parseRoute(pathname = '/') {
 function CoupleBoard({ boardSlug, isDark, onNavigate }) {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [latestNote, setLatestNote] = useState(null);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [savingSide, setSavingSide] = useState(null);
@@ -85,11 +88,14 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
       setStatusNotice('');
     } catch (err) {
       setStatusNotice(err.message || 'Sin conexión con el servidor. Mostrando estado local.');
+    } finally {
+      setInitialLoading(false);
     }
   }, [boardSlug]);
 
   // Reiniciar estado al cambiar de tablero (slug)
   useEffect(() => {
+    setInitialLoading(true);
     setNotFound(false);
     setLatestNote(null);
     setStatusNotice('');
@@ -177,6 +183,21 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
     }
   }
 
+  if (initialLoading) {
+    return (
+      <div
+        className={`min-h-screen flex items-center justify-center px-4 transition-colors duration-500 ${
+          isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 text-sm opacity-75">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>Cargando espacio...</span>
+        </div>
+      </div>
+    );
+  }
+
   if (notFound) {
     return (
       <div
@@ -206,7 +227,7 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
                   : 'bg-[#1F1E1C] text-white hover:bg-[#35332F]'
               }`}
             >
-              Ir al tablero principal
+              Ir al inicio
             </button>
             <button
               type="button"
@@ -322,6 +343,19 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
           sending={sendingNote}
           onSendNote={handleSendNote}
         />
+
+        {/* Enlace discreto para volver al inicio / cambiar pareja */}
+        <div className="pt-1 text-center">
+          <button
+            type="button"
+            onClick={() => onNavigate('/')}
+            className={`text-xs transition-colors ${
+              isDark ? 'text-[#6E7A9C] hover:text-[#DCE2F2]' : 'text-[#A39E95] hover:text-[#4A4742]'
+            }`}
+          >
+            Cambiar de pareja
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -370,6 +404,15 @@ export default function App() {
 
   if (route.view === 'admin') {
     return <AdminPanel isDark={isDark} onNavigate={navigate} />;
+  }
+
+  if (route.view === 'welcome') {
+    return (
+      <WelcomeScreen
+        isDark={isDark}
+        onEnterBoard={(slug) => navigate(`/${slug}`)}
+      />
+    );
   }
 
   return (

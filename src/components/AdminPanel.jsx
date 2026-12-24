@@ -26,6 +26,7 @@ const STORAGE_TOKEN_KEY = 'bajo_luna_admin_token';
 const EMPTY_FORM = {
   id: null,
   slug: '',
+  access_code: '',
   person_a_name: '',
   city_a_name: 'Madrid, ES',
   city_a_tz: 'Europe/Madrid',
@@ -37,6 +38,10 @@ const EMPTY_FORM = {
   city_b_lat: 4.711,
   city_b_lon: -74.0721,
 };
+
+function generateRandomPin() {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
 
 function slugifyCouple(nameA = '', nameB = '') {
   const joined = [nameA, nameB].filter(Boolean).join('-');
@@ -52,7 +57,7 @@ function slugifyCouple(nameA = '', nameB = '') {
 }
 
 function getBoardPath(slug) {
-  return slug === 'default' ? '/' : `/${slug}`;
+  return `/${slug}`;
 }
 
 export default function AdminPanel({ isDark = false, onNavigate }) {
@@ -229,7 +234,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
 
   function openCreateForm() {
     setFormMode('create');
-    setForm(EMPTY_FORM);
+    setForm({ ...EMPTY_FORM, access_code: generateRandomPin() });
     setSlugTouched(false);
     setFormError('');
     setFormOpen(true);
@@ -240,6 +245,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
     setForm({
       id: board.id,
       slug: board.slug,
+      access_code: board.access_code || '',
       person_a_name: board.person_a_name,
       city_a_name: board.city_a_name,
       city_a_tz: board.city_a_tz,
@@ -287,6 +293,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
         body: JSON.stringify({
           ...(isEdit ? { id: form.id } : { action: 'create_board' }),
           slug: form.slug,
+          access_code: form.access_code,
           person_a_name: form.person_a_name,
           city_a_name: form.city_a_name,
           city_a_tz: form.city_a_tz,
@@ -776,31 +783,55 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                   </div>
                 </div>
 
-                {/* Enlace único (slug) */}
-                <div>
-                  <label className="block text-xs mb-1 opacity-80">
-                    Enlace privado para esta pareja
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`text-xs font-mono shrink-0 ${
-                        isDark ? 'text-[#7F8CAE]' : 'text-[#8C877E]'
-                      }`}
-                    >
-                      {typeof window !== 'undefined' ? window.location.origin : ''}/
-                    </span>
+                {/* Enlace único (slug) y código de 4 dígitos */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs mb-1 opacity-80">
+                      Enlace privado para esta pareja
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-xs font-mono shrink-0 ${
+                          isDark ? 'text-[#7F8CAE]' : 'text-[#8C877E]'
+                        }`}
+                      >
+                        /
+                      </span>
+                      <input
+                        type="text"
+                        required={form.slug !== 'default'}
+                        disabled={formMode === 'edit' && form.slug === 'default'}
+                        maxLength={48}
+                        value={form.slug}
+                        onChange={(e) => {
+                          setSlugTouched(true);
+                          updateFormField('slug', e.target.value.toLowerCase());
+                        }}
+                        placeholder="sofia-mateo"
+                        className={`w-full rounded-lg border px-3 py-1.5 text-sm font-mono focus:outline-none disabled:opacity-60 ${inputClass}`}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs mb-1 opacity-80">
+                      Código de acceso (4 dígitos)
+                    </label>
                     <input
                       type="text"
-                      required={form.slug !== 'default'}
-                      disabled={formMode === 'edit' && form.slug === 'default'}
-                      maxLength={48}
-                      value={form.slug === 'default' ? '' : form.slug}
-                      onChange={(e) => {
-                        setSlugTouched(true);
-                        updateFormField('slug', e.target.value.toLowerCase());
-                      }}
-                      placeholder={form.slug === 'default' ? '(tablero principal "/")' : 'sofia-mateo'}
-                      className={`w-full max-w-xs rounded-lg border px-3 py-1.5 text-sm font-mono focus:outline-none disabled:opacity-60 ${inputClass}`}
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      required
+                      maxLength={4}
+                      value={form.access_code}
+                      onChange={(e) =>
+                        updateFormField(
+                          'access_code',
+                          e.target.value.replace(/\D/g, '').slice(0, 4)
+                        )
+                      }
+                      placeholder="1234"
+                      className={`w-36 rounded-lg border px-3 py-1.5 text-sm font-mono tracking-[0.25em] text-center focus:outline-none ${inputClass}`}
                     />
                   </div>
                 </div>
@@ -856,6 +887,18 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                           >
                             {path}
                           </span>
+                          {board.access_code && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-mono font-medium border ${
+                                isDark
+                                  ? 'border-indigo-400/25 bg-indigo-400/10 text-indigo-200'
+                                  : 'border-[#E5DEC9] bg-[#FAF6EC] text-[#6E5C38]'
+                              }`}
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                              <span>{board.access_code}</span>
+                            </span>
+                          )}
                           {board.slug === 'default' && (
                             <span
                               className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${

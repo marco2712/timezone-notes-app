@@ -2,15 +2,35 @@ import {
   ensureSchema,
   getQueryParams,
   getSql,
+  isValidAccessCode,
+  isValidSlug,
   isValidTimeZone,
   normalizeSlug,
   parseJsonBody,
   sendJson,
 } from './_db.js';
 
+async function generateUniqueSlug(sql, personA, personB, accessCode) {
+  let base = normalizeSlug(`${personA}-${personB}`);
+  if (!base || !isValidSlug(base) || base === 'default') {
+    base = `pareja-${accessCode}`;
+  }
+  base = base.slice(0, 40);
+
+  let candidate = base;
+  for (let i = 0; i < 20; i++) {
+    const existing = await sql`
+      SELECT id FROM boards WHERE slug = ${candidate} LIMIT 1
+    `;
+    if (existing.length === 0) return candidate;
+    candidate = i === 0 ? `${base}-${accessCode}` : `${base}-${i + 2}`;
+  }
+  return `pareja-${accessCode}-${Date.now().toString().slice(-4)}`;
+}
+
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
-    res.setHeader('Allow', 'GET, PUT, OPTIONS');
+    res.setHeader('Allow', 'GET, POST, PUT, OPTIONS');
     return sendJson(res, 200, { ok: true });
   }
 
@@ -72,6 +92,148 @@ export default async function handler(req, res) {
         error: error.message || 'No se pudo cargar la configuración del tablero.',
       });
     }
+  }
+
+  if (req.method === 'POST') {
+    let body;
+    try {
+      body = await parseJsonBody(req);
+    } catch {
+      return sendJson(res, 400, { error: 'JSON inválido en el cuerpo de la petición.' });
+    }
+
+    const action = typeof body.action === 'string' ? body.action.trim() : 'create';
+
+    // Ingresar a una pareja existente mediante código de 4 dígitos
+    if (action === 'enter') {
+      const code = typeof body.access_code === 'string' ? body.access_code.trim() : '';
+      if (!isValidAccessCode(code)) {
+        return sendJson(res, 400, {
+          error: 'El código debe tener exactamente 4 dígitos numéricos.',
+        });
+      }
+
+      try {
+        const sql = getSql();
+        await ensureSchema(sql);
+
+        const rows = await sql`
+          SELECT
+            id, slug,
+            person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
+            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
+          FROM boards
+          WHERE access_code = ${code}
+          LIMIT 1
+        `;
+
+        if (rows.length === 0) {
+          return sendJson(res, 404, {
+            error: 'No encontramos ninguna pareja con ese código de 4 dígitos.',
+          });
+        }
+
+        return sendJson(res, 200, {
+          slug: rows[0].slug,
+          board: rows[0],
+        });
+      } catch (error) {
+        console.error('POST /api/board enter error:', error);
+        return sendJson(res, 500, {
+          error: error.message || 'No se pudo verificar el código.',
+        });
+      }
+    }
+
+    // Crear nueva pareja con 2 nombres, 2 ciudades y código de 4 dígitos
+    if (action === 'create') {
+      const personA = typeof body.person_a_name === 'string' ? body.person_a_name.trim() : '';
+      const cityA = typeof body.city_a_name === 'string' ? body.city_a_name.trim() : '';
+      const tzA = typeof body.city_a_tz === 'string' ? body.city_a_tz.trim() : '';
+      const latA = body.city_a_lat !== undefined ? Number(body.city_a_lat) : 45.0703;
+      const lonA = body.city_a_lon !== undefined ? Number(body.city_a_lon) : 7.6869;
+
+      const personB = typeof body.person_b_name === 'string' ? body.person_b_name.trim() : '';
+      const cityB = typeof body.city_b_name === 'string' ? body.city_b_name.trim() : '';
+      const tzB = typeof body.city_b_tz === 'string' ? body.city_b_tz.trim() : '';
+      const latB = body.city_b_lat !== undefined ? Number(body.city_b_lat) : 3.4516;
+      const lonB = body.city_b_lon !== undefined ? Number(body.city_b_lon) : -76.532;
+
+      const code = typeof body.access_code === 'string' ? body.access_code.trim() : '';
+
+      if (!personA || personA.length > 60) {
+        return sendJson(res, 400, { error: 'Escribe el nombre de la primera persona (máx. 60 caracteres).' });
+      }
+      if (!personB || personB.length > 60) {
+        return sendJson(res, 400, { error: 'Escribe el nombre de la segunda persona (máx. 60 caracteres).' });
+      }
+      if (!cityA || !isValidTimeZone(tzA)) {
+        return sendJson(res, 400, { error: 'Selecciona una ciudad válida para la primera persona.' });
+      }
+      if (!cityB || !isValidTimeZone(tzB)) {
+        return sendJson(res, 400, { error: 'Selecciona una ciudad válida para la segunda persona.' });
+      }
+      if (!Number.isFinite(latA) || latA < -90 || latA > 90 || !Number.isFinite(lonA) || lonA < -180 || lonA > 180) {
+        return sendJson(res, 400, { error: 'Coordenadas inválidas para la primera ciudad.' });
+      }
+      if (!Number.isFinite(latB) || latB < -90 || latB > 90 || !Number.isFinite(lonB) || lonB < -180 || lonB > 180) {
+        return sendJson(res, 400, { error: 'Coordenadas inválidas para la segunda ciudad.' });
+      }
+      if (!isValidAccessCode(code)) {
+        return sendJson(res, 400, { error: 'Elige un código de exactamente 4 dígitos numéricos.' });
+      }
+
+      try {
+        const sql = getSql();
+        await ensureSchema(sql);
+
+        const existingCode = await sql`
+          SELECT id FROM boards WHERE access_code = ${code} LIMIT 1
+        `;
+        if (existingCode.length > 0) {
+          return sendJson(res, 409, {
+            error: 'Ese código de 4 dígitos ya está en uso. Prueba con otro código.',
+          });
+        }
+
+        const slug = await generateUniqueSlug(sql, personA, personB, code);
+
+        const inserted = await sql`
+          INSERT INTO boards (
+            slug, access_code,
+            person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
+            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
+          )
+          VALUES (
+            ${slug}, ${code},
+            ${personA}, ${cityA}, ${tzA}, ${Number(latA.toFixed(4))}, ${Number(lonA.toFixed(4))},
+            ${personB}, ${cityB}, ${tzB}, ${Number(latB.toFixed(4))}, ${Number(lonB.toFixed(4))}
+          )
+          RETURNING
+            id, slug,
+            person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
+            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
+            created_at, updated_at
+        `;
+
+        return sendJson(res, 201, {
+          slug: inserted[0].slug,
+          board: inserted[0],
+        });
+      } catch (error) {
+        if (error?.code === '23505') {
+          return sendJson(res, 409, {
+            error: 'Ese código de 4 dígitos ya está en uso. Prueba con otro código.',
+          });
+        }
+        console.error('POST /api/board create error:', error);
+        return sendJson(res, 500, {
+          error: error.message || 'No se pudo crear la pareja.',
+        });
+      }
+    }
+
+    return sendJson(res, 400, { error: `Acción "${action}" no soportada.` });
   }
 
   if (req.method === 'PUT') {
@@ -232,6 +394,6 @@ export default async function handler(req, res) {
     }
   }
 
-  res.setHeader('Allow', 'GET, PUT, OPTIONS');
+  res.setHeader('Allow', 'GET, POST, PUT, OPTIONS');
   return sendJson(res, 405, { error: `Método ${req.method} no permitido.` });
 }
