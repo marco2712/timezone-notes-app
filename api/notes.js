@@ -30,8 +30,12 @@ export default async function handler(req, res) {
   const content = typeof body.content === 'string' ? body.content.trim() : '';
   const slug =
     typeof body.slug === 'string' && body.slug.trim()
-      ? normalizeSlug(body.slug) || 'default'
-      : 'default';
+      ? normalizeSlug(body.slug)
+      : '';
+
+  if (!slug || slug === 'default') {
+    return sendJson(res, 404, { error: 'Debes indicar una pareja válida.' });
+  }
 
   if (!authorName) {
     return sendJson(res, 400, { error: 'Debes indicar quién escribe la nota.' });

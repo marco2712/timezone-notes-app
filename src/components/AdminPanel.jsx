@@ -799,8 +799,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                       </span>
                       <input
                         type="text"
-                        required={form.slug !== 'default'}
-                        disabled={formMode === 'edit' && form.slug === 'default'}
+                        required
                         maxLength={48}
                         value={form.slug}
                         onChange={(e) => {
@@ -808,7 +807,7 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                           updateFormField('slug', e.target.value.toLowerCase());
                         }}
                         placeholder="sofia-mateo"
-                        className={`w-full rounded-lg border px-3 py-1.5 text-sm font-mono focus:outline-none disabled:opacity-60 ${inputClass}`}
+                        className={`w-full rounded-lg border px-3 py-1.5 text-sm font-mono focus:outline-none ${inputClass}`}
                       />
                     </div>
                   </div>
@@ -897,17 +896,6 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                             >
                               <Lock className="w-2.5 h-2.5" />
                               <span>{board.access_code}</span>
-                            </span>
-                          )}
-                          {board.slug === 'default' && (
-                            <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                isDark
-                                  ? 'bg-indigo-400/15 text-indigo-200'
-                                  : 'bg-amber-50 text-amber-800'
-                              }`}
-                            >
-                              Principal
                             </span>
                           )}
                         </div>
@@ -999,40 +987,39 @@ export default function AdminPanel({ isDark = false, onNavigate }) {
                           <span>Editar</span>
                         </button>
 
-                        {board.slug !== 'default' &&
-                          (isConfirming ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={isDeleting}
-                                onClick={() => handleDelete('board', board.id)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
-                              >
-                                {isDeleting && <Loader2 className="w-3 h-3 animate-spin" />}
-                                <span>Eliminar</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDelete(null)}
-                                className={`rounded-lg border px-2 py-1.5 text-xs ${subtleBtnClass}`}
-                              >
-                                No
-                              </button>
-                            </div>
-                          ) : (
+                        {isConfirming ? (
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setConfirmDelete({ type: 'board', id: board.id })}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                                isDark
-                                  ? 'border-red-500/25 text-red-300 hover:bg-red-500/15'
-                                  : 'border-red-200 text-red-600 hover:bg-red-50'
-                              }`}
-                              title="Eliminar pareja y sus mensajes"
+                              disabled={isDeleting}
+                              onClick={() => handleDelete('board', board.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {isDeleting && <Loader2 className="w-3 h-3 animate-spin" />}
+                              <span>Eliminar</span>
                             </button>
-                          ))}
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete(null)}
+                              className={`rounded-lg border px-2 py-1.5 text-xs ${subtleBtnClass}`}
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete({ type: 'board', id: board.id })}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                              isDark
+                                ? 'border-red-500/25 text-red-300 hover:bg-red-500/15'
+                                : 'border-red-200 text-red-600 hover:bg-red-50'
+                            }`}
+                            title="Eliminar pareja y sus mensajes"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

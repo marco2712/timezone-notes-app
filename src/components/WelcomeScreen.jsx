@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, KeyRound, Loader2, LogIn, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Loader2, LogIn } from 'lucide-react';
 import CitySearch from './CitySearch.jsx';
 import MoonPhaseViewer from './MoonPhaseViewer.jsx';
 import { getLocalIsoDate } from '../utils/time.js';
@@ -23,7 +23,6 @@ function PinCodeInput({ value, onChange, isDark, autoFocus = false, disabled = f
       return;
     }
 
-    // Si pegaron o escribieron varios dígitos a la vez
     if (clean.length > 1) {
       const merged = clean.slice(0, 4);
       onChange(merged);
@@ -89,7 +88,13 @@ function PinCodeInput({ value, onChange, isDark, autoFocus = false, disabled = f
 }
 
 export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
-  const [mode, setMode] = useState('create'); // 'create' | 'enter'
+  // Por defecto solo se muestra el acceso; el formulario de crear aparece únicamente al pedirlo
+  const [mode, setMode] = useState('enter'); // 'enter' | 'create'
+
+  // Estado para ingresar con código de 4 dígitos
+  const [enterCode, setEnterCode] = useState('');
+  const [entering, setEntering] = useState(false);
+  const [enterError, setEnterError] = useState('');
 
   // Estado para crear nueva pareja
   const [personA, setPersonA] = useState('');
@@ -99,11 +104,6 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
   const [createCode, setCreateCode] = useState('');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
-
-  // Estado para ingresar con código de 4 dígitos
-  const [enterCode, setEnterCode] = useState('');
-  const [entering, setEntering] = useState(false);
-  const [enterError, setEnterError] = useState('');
 
   const localTz =
     typeof Intl !== 'undefined'
@@ -115,6 +115,43 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
     setMode(nextMode);
     setCreateError('');
     setEnterError('');
+  }
+
+  async function handleEnterSubmit(e) {
+    e.preventDefault();
+    if (entering) return;
+
+    if (!/^\d{4}$/.test(enterCode)) {
+      setEnterError('Ingresa los 4 dígitos de tu código.');
+      return;
+    }
+
+    setEntering(true);
+    setEnterError('');
+
+    try {
+      const response = await fetch('/api/board', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'enter',
+          access_code: enterCode,
+        }),
+      });
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('La API /api/board no está activa (usa vercel dev o despliega en Vercel).');
+      }
+      const data = await response.json();
+      if (!response.ok || !data.slug) {
+        throw new Error(data.error || 'No encontramos ninguna pareja con ese código.');
+      }
+      onEnterBoard(data.slug);
+    } catch (err) {
+      setEnterError(err.message || 'No se pudo verificar el código.');
+    } finally {
+      setEntering(false);
+    }
   }
 
   async function handleCreateSubmit(e) {
@@ -175,43 +212,6 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
     }
   }
 
-  async function handleEnterSubmit(e) {
-    e.preventDefault();
-    if (entering) return;
-
-    if (!/^\d{4}$/.test(enterCode)) {
-      setEnterError('Ingresa los 4 dígitos de tu código.');
-      return;
-    }
-
-    setEntering(true);
-    setEnterError('');
-
-    try {
-      const response = await fetch('/api/board', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'enter',
-          access_code: enterCode,
-        }),
-      });
-      const contentType = response.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        throw new Error('La API /api/board no está activa (usa vercel dev o despliega en Vercel).');
-      }
-      const data = await response.json();
-      if (!response.ok || !data.slug) {
-        throw new Error(data.error || 'No encontramos ninguna pareja con ese código.');
-      }
-      onEnterBoard(data.slug);
-    } catch (err) {
-      setEnterError(err.message || 'No se pudo verificar el código.');
-    } finally {
-      setEntering(false);
-    }
-  }
-
   const cardClass = isDark
     ? 'border-[#232D47] bg-[#151C2E] shadow-black/25'
     : 'border-[#E7E5E0] bg-white shadow-black/[0.02]';
@@ -226,61 +226,95 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
 
   return (
     <div
-      className={`min-h-screen flex flex-col items-center justify-center px-4 py-6 md:py-12 transition-colors duration-500 ${
+      className={`min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
         isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
       }`}
     >
-      <div className="w-full max-w-2xl space-y-5">
-        {/* Cabecera centrada con la luna y su fase */}
-        <header className="flex flex-col items-center justify-center pt-1">
-          <MoonPhaseViewer date={todayIso} isDark={isDark} />
+      <div
+        className={`w-full space-y-6 transition-all duration-300 ${
+          mode === 'create' ? 'max-w-2xl' : 'max-w-md'
+        }`}
+      >
+        {/* Luna grande centrada en la pantalla de bienvenida */}
+        <header className="flex flex-col items-center justify-center">
+          <MoonPhaseViewer date={todayIso} isDark={isDark} size="large" />
         </header>
 
-        {/* Tarjeta principal: Crear nueva pareja o Ingresar con código */}
+        {/* Tarjeta principal */}
         <main className={`rounded-2xl border shadow-sm transition-colors duration-500 ${cardClass}`}>
-          {/* Selector superior Crear pareja / Ingresar */}
-          <div
-            className={`grid grid-cols-2 p-1.5 border-b ${
-              isDark ? 'border-[#232D47] bg-[#111728]/50' : 'border-[#EFECE6] bg-[#FAF9F6]/70'
-            } rounded-t-2xl`}
-          >
-            <button
-              type="button"
-              onClick={() => switchMode('create')}
-              className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs sm:text-sm font-medium transition-colors ${
-                mode === 'create'
-                  ? primaryBtnClass
-                  : isDark
-                  ? 'text-[#96A2C2] hover:text-white'
-                  : 'text-[#73706A] hover:text-[#1F1E1C]'
-              }`}
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Crear pareja</span>
-            </button>
+          {/* VISTA POR DEFECTO: INGRESAR A BAJO LA MISMA LUNA */}
+          {mode === 'enter' && (
+            <form onSubmit={handleEnterSubmit} className="p-6 sm:p-8 space-y-6 text-center">
+              <div className="space-y-1.5">
+                <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
+                  Ingresa a Bajo la misma luna
+                </h2>
+                <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
+                  Escribe tu código de 4 dígitos
+                </p>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => switchMode('enter')}
-              className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs sm:text-sm font-medium transition-colors ${
-                mode === 'enter'
-                  ? primaryBtnClass
-                  : isDark
-                  ? 'text-[#96A2C2] hover:text-white'
-                  : 'text-[#73706A] hover:text-[#1F1E1C]'
-              }`}
-            >
-              <LogIn className="w-4 h-4" />
-              <span>Ingresar</span>
-            </button>
-          </div>
+              <PinCodeInput
+                value={enterCode}
+                onChange={setEnterCode}
+                isDark={isDark}
+                autoFocus
+                disabled={entering}
+              />
 
-          {/* MODO 1: CREAR NUEVA PAREJA */}
+              {enterError && (
+                <p className="text-xs text-red-500">{enterError}</p>
+              )}
+
+              <div className="space-y-4">
+                <button
+                  type="submit"
+                  disabled={enterCode.length !== 4 || entering}
+                  className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm disabled:opacity-40 transition-colors ${primaryBtnClass}`}
+                >
+                  {entering ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <LogIn className="w-4 h-4" />
+                  )}
+                  <span>Ingresar</span>
+                </button>
+
+                <p className={`text-xs ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
+                  ¿No tienes cuenta?{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode('create')}
+                    className={`font-medium underline underline-offset-2 transition-colors ${
+                      isDark ? 'text-[#DCE2F2] hover:text-white' : 'text-[#1F1E1C] hover:text-[#4A4742]'
+                    }`}
+                  >
+                    Crear pareja
+                  </button>
+                </p>
+              </div>
+            </form>
+          )}
+
+          {/* VISTA SECUNDARIA: FORMULARIO DE CREAR PAREJA (SOLO AL ELEGIR CREAR) */}
           {mode === 'create' && (
             <form onSubmit={handleCreateSubmit} className="p-5 sm:p-7 space-y-6">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => switchMode('enter')}
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
+                    isDark ? 'text-[#8C98B8] hover:text-white' : 'text-[#73706A] hover:text-[#1F1E1C]'
+                  }`}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Volver</span>
+                </button>
+              </div>
+
               <div className="text-center space-y-1">
                 <h2 className="text-base sm:text-lg font-semibold tracking-tight">
-                  Crea el espacio para tu pareja
+                  Crea tu cuenta en Bajo la misma luna
                 </h2>
                 <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
                   Escribe sus dos nombres, elige sus ciudades y define un código de 4 dígitos
@@ -390,7 +424,7 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                 />
 
                 <p className={`text-[11px] ${isDark ? 'text-[#7F8CAE]' : 'text-[#9C978E]'}`}>
-                  Con este código ambos podrán ingresar luego a su espacio
+                  Usa este código para volver a ingresar luego
                 </p>
               </div>
 
@@ -398,92 +432,18 @@ export default function WelcomeScreen({ isDark = false, onEnterBoard }) {
                 <p className="text-xs text-red-500 text-center">{createError}</p>
               )}
 
-              <div className="space-y-3">
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm disabled:opacity-50 transition-colors ${primaryBtnClass}`}
-                >
-                  {creating ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <ArrowRight className="w-4 h-4" />
-                  )}
-                  <span>Crear pareja</span>
-                </button>
-
-                <div className="text-center">
-                  <button
-                    type="button"
-                    onClick={() => switchMode('enter')}
-                    className={`text-xs transition-colors ${
-                      isDark ? 'text-[#8C98B8] hover:text-white' : 'text-[#73706A] hover:text-[#1F1E1C]'
-                    }`}
-                  >
-                    ¿Ya existe tu pareja? <span className="underline underline-offset-2 font-medium">Ingresar con código</span>
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
-
-          {/* MODO 2: INGRESAR CON CÓDIGO DE 4 DÍGITOS */}
-          {mode === 'enter' && (
-            <form onSubmit={handleEnterSubmit} className="p-6 sm:p-9 space-y-6 text-center">
-              <div className="space-y-1.5">
-                <div
-                  className={`mx-auto w-11 h-11 rounded-2xl flex items-center justify-center border ${
-                    isDark
-                      ? 'border-[#273352] bg-[#1B243B] text-[#C6D2F0]'
-                      : 'border-[#E7E5E0] bg-[#FAF9F6] text-[#4A4742]'
-                  }`}
-                >
-                  <KeyRound className="w-5 h-5" />
-                </div>
-                <h2 className="pt-2 text-base sm:text-lg font-semibold tracking-tight">
-                  Ingresar a tu pareja
-                </h2>
-                <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
-                  Escribe tu código de 4 dígitos para ir directamente a tu espacio
-                </p>
-              </div>
-
-              <PinCodeInput
-                value={enterCode}
-                onChange={setEnterCode}
-                isDark={isDark}
-                autoFocus
-                disabled={entering}
-              />
-
-              {enterError && (
-                <p className="text-xs text-red-500">{enterError}</p>
-              )}
-
-              <div className="max-w-xs mx-auto space-y-3">
-                <button
-                  type="submit"
-                  disabled={enterCode.length !== 4 || entering}
-                  className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm disabled:opacity-40 transition-colors ${primaryBtnClass}`}
-                >
-                  {entering ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <LogIn className="w-4 h-4" />
-                  )}
-                  <span>Ingresar</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => switchMode('create')}
-                  className={`text-xs transition-colors ${
-                    isDark ? 'text-[#8C98B8] hover:text-white' : 'text-[#73706A] hover:text-[#1F1E1C]'
-                  }`}
-                >
-                  ¿Aún no tienen pareja creada? <span className="underline underline-offset-2 font-medium">Crear una ahora</span>
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={creating}
+                className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm disabled:opacity-50 transition-colors ${primaryBtnClass}`}
+              >
+                {creating ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ArrowRight className="w-4 h-4" />
+                )}
+                <span>Crear pareja</span>
+              </button>
             </form>
           )}
         </main>

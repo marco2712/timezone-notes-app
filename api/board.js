@@ -37,8 +37,15 @@ export default async function handler(req, res) {
   const query = getQueryParams(req);
 
   if (req.method === 'GET') {
-    const rawSlug = typeof query.slug === 'string' ? query.slug : 'default';
-    const slug = normalizeSlug(rawSlug) || 'default';
+    const rawSlug = typeof query.slug === 'string' ? query.slug : '';
+    const slug = normalizeSlug(rawSlug);
+
+    if (!slug || slug === 'default') {
+      return sendJson(res, 404, {
+        error: 'Espacio no encontrado.',
+        notFound: true,
+      });
+    }
 
     try {
       const sql = getSql();
@@ -124,6 +131,7 @@ export default async function handler(req, res) {
             person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
           FROM boards
           WHERE access_code = ${code}
+            AND slug <> 'default'
           LIMIT 1
         `;
 
@@ -249,8 +257,15 @@ export default async function handler(req, res) {
         ? body.slug
         : typeof query.slug === 'string'
         ? query.slug
-        : 'default';
-    const slug = normalizeSlug(rawSlug) || 'default';
+        : '';
+    const slug = normalizeSlug(rawSlug);
+
+    if (!slug || slug === 'default') {
+      return sendJson(res, 404, {
+        error: 'Espacio no encontrado.',
+        notFound: true,
+      });
+    }
 
     const updates = {};
 

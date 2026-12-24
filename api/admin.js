@@ -219,7 +219,7 @@ export default async function handler(req, res) {
         FROM boards b
         LEFT JOIN notes n ON n.board_id = b.id
         GROUP BY b.id
-        ORDER BY (b.slug = 'default') DESC, b.created_at DESC, b.id DESC
+        ORDER BY b.created_at DESC, b.id DESC
       `;
 
       const boardIdFilter =
@@ -309,8 +309,7 @@ export default async function handler(req, res) {
       }
 
       const d = validated.data;
-      const nextSlug =
-        existing.slug === 'default' ? 'default' : d.slug || existing.slug;
+      const nextSlug = d.slug || existing.slug;
 
       const updated = await sql`
         UPDATE boards
@@ -377,15 +376,10 @@ export default async function handler(req, res) {
 
       if (type === 'board') {
         const existing = await sql`
-          SELECT id, slug FROM boards WHERE id = ${id} LIMIT 1
+          SELECT id FROM boards WHERE id = ${id} LIMIT 1
         `;
         if (existing.length === 0) {
           return sendJson(res, 404, { error: 'La pareja no existe.' });
-        }
-        if (existing[0].slug === 'default') {
-          return sendJson(res, 400, {
-            error: 'No se puede eliminar el tablero principal ("/"). Puedes editarlo o borrar sus notas.',
-          });
         }
 
         await sql`DELETE FROM boards WHERE id = ${id}`;

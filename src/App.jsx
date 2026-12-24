@@ -8,20 +8,6 @@ import NoteBox from './components/NoteBox.jsx';
 import WelcomeScreen from './components/WelcomeScreen.jsx';
 import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
 
-const DEFAULT_CONFIG = {
-  slug: 'default',
-  person_a_name: 'Persona A',
-  city_a_name: 'Turín, IT',
-  city_a_tz: 'Europe/Rome',
-  city_a_lat: 45.0703,
-  city_a_lon: 7.6869,
-  person_b_name: 'Persona B',
-  city_b_name: 'Cali, CO',
-  city_b_tz: 'America/Bogota',
-  city_b_lat: 3.4516,
-  city_b_lon: -76.532,
-};
-
 const POLL_INTERVAL_MS = 15000;
 
 function getSystemPrefersDark() {
@@ -45,7 +31,7 @@ function parseRoute(pathname = '/') {
 }
 
 function CoupleBoard({ boardSlug, isDark, onNavigate }) {
-  const [config, setConfig] = useState(DEFAULT_CONFIG);
+  const [config, setConfig] = useState(null);
   const [latestNote, setLatestNote] = useState(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -95,6 +81,7 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
 
   // Reiniciar estado al cambiar de tablero (slug)
   useEffect(() => {
+    setConfig(null);
     setInitialLoading(true);
     setNotFound(false);
     setLatestNote(null);
@@ -198,7 +185,7 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
     );
   }
 
-  if (notFound) {
+  if (notFound || !config) {
     return (
       <div
         className={`min-h-screen flex items-center justify-center px-4 py-10 transition-colors duration-500 ${
@@ -214,8 +201,12 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
         >
           <h1 className="text-lg font-semibold tracking-tight">Espacio no encontrado</h1>
           <p className={`text-sm ${isDark ? 'text-[#96A2C2]' : 'text-[#73706A]'}`}>
-            No existe ninguna pareja registrada con el enlace{' '}
-            <code className="font-mono text-xs">/{boardSlug}</code>.
+            {statusNotice || (
+              <>
+                No existe ninguna pareja registrada con el enlace{' '}
+                <code className="font-mono text-xs">/{boardSlug}</code>.
+              </>
+            )}
           </p>
           <div className="flex items-center justify-center gap-2 pt-2">
             <button
@@ -229,17 +220,6 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
             >
               Ir al inicio
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('/admin')}
-              className={`rounded-xl border px-4 py-2 text-xs font-medium transition-colors ${
-                isDark
-                  ? 'border-[#273352] bg-[#1B243B] text-[#DCE2F2] hover:bg-[#232F4D]'
-                  : 'border-[#E7E5E0] bg-[#FAF9F6] text-[#4A4742] hover:bg-[#F1EFE9]'
-              }`}
-            >
-              Ir a /admin
-            </button>
           </div>
         </div>
       </div>
@@ -248,8 +228,8 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
 
   const timeDiffLabel = formatTimeDifference(now, config.city_a_tz, config.city_b_tz);
   const moonDate = getLocalIsoDate(now, config.city_a_tz);
-  const moonLat = config.city_a_lat ?? DEFAULT_CONFIG.city_a_lat;
-  const moonLon = config.city_a_lon ?? DEFAULT_CONFIG.city_a_lon;
+  const moonLat = config.city_a_lat;
+  const moonLon = config.city_a_lon;
 
   return (
     <div

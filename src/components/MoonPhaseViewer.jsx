@@ -78,6 +78,7 @@ export function MoonPhaseViewer({
   lat = 45.0703,
   lon = 7.6869,
   isDark = false,
+  size = 'default',
 }) {
   const roundedLat = Number(Number(lat ?? 45.07).toFixed(2));
   const roundedLon = Number(Number(lon ?? 7.69).toFixed(2));
@@ -144,11 +145,15 @@ export function MoonPhaseViewer({
   }, [cacheKey, date, roundedLat, roundedLon, orientation]);
 
   const showRemoteImage = Boolean(moonImage) && !imageBroken;
+  const moonSizeClass =
+    size === 'large'
+      ? 'w-32 h-32 sm:w-40 sm:h-40'
+      : 'w-20 h-20 sm:w-24 sm:h-24';
 
   return (
     <div className="flex flex-col items-center justify-center text-center gap-2.5">
       <div
-        className={`relative w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden ring-1 shadow-md bg-[#090D18] transition-shadow duration-500 ${
+        className={`relative ${moonSizeClass} rounded-full overflow-hidden ring-1 shadow-md bg-[#090D18] transition-all duration-500 ${
           isDark
             ? 'ring-[#2E3C61] shadow-black/50'
             : 'ring-[#DED9CE] shadow-black/15'
