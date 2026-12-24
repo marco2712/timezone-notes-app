@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, PenLine, RotateCcw, Send } from 'lucide-react';
+import { Clock, Loader2, PenLine, RotateCcw, Send } from 'lucide-react';
+import { formatNoteFullTimestamp, formatNoteTimestamp } from '../utils/time.js';
 
 const MAX_LENGTH = 280;
 const AUTHORS = ['Camila', 'Antonio'];
 
 export default function NoteBox({
   latestNote,
+  now,
   isDark = false,
   sending,
   onSendNote,
@@ -69,10 +71,12 @@ export default function NoteBox({
   }
 
   const remaining = MAX_LENGTH - draft.length;
+  const postedLabel = formatNoteTimestamp(latestNote?.created_at, now);
+  const postedFullLabel = formatNoteFullTimestamp(latestNote?.created_at);
 
   return (
     <section className="space-y-4">
-      {/* Box superior: muestra únicamente el último mensaje y el nombre de quien lo escribió */}
+      {/* Box superior: muestra el último mensaje, su autor y la hora de publicación */}
       <div
         className={`rounded-2xl border shadow-sm overflow-hidden transition-colors duration-500 ${
           isDark
@@ -100,15 +104,32 @@ export default function NoteBox({
           )}
         </div>
 
-        {latestNote?.author_name && (
+        {(latestNote?.author_name || postedLabel) && (
           <footer
-            className={`flex items-center justify-center px-4 py-2.5 sm:px-6 border-t text-xs font-medium text-center transition-colors duration-500 ${
+            className={`flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 sm:px-6 border-t text-xs transition-colors duration-500 ${
               isDark
                 ? 'bg-[#111728] border-[#232D47] text-[#C6D2F0]'
                 : 'bg-[#FAF9F6] border-[#EFECE6] text-[#4A4742]'
             }`}
           >
-            — {latestNote.author_name}
+            <span className="font-medium">
+              {latestNote?.author_name ? `— ${latestNote.author_name}` : ''}
+            </span>
+
+            {postedLabel && (
+              <time
+                dateTime={latestNote.created_at}
+                title={postedFullLabel}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-clock border transition-colors ${
+                  isDark
+                    ? 'bg-[#172038] border-[#263354] text-[#9EB0DC]'
+                    : 'bg-white border-[#EAE6DD] text-[#7D786F]'
+                }`}
+              >
+                <Clock className="w-3 h-3 opacity-75 shrink-0" aria-hidden="true" />
+                <span>{postedLabel}</span>
+              </time>
+            )}
           </footer>
         )}
       </div>

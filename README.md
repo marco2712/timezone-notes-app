@@ -16,16 +16,20 @@ Aplicación web minimalista de una sola pantalla para que dos personas en distin
 ├── api/
 │   ├── _db.js          # Conexión centralizada a Neon (DATABASE_URL) y utilidades HTTP
 │   ├── board.js        # GET y PUT /api/board
+│   ├── moon-phase.js   # GET /api/moon-phase (caché en Neon + AstronomyAPI Studio)
 │   └── notes.js        # POST /api/notes
 ├── db/
-│   └── schema.sql      # Tablas board_config y notes + datos iniciales (Turín y Cali)
+│   └── schema.sql      # Tablas board_config, notes y moon_phases + datos iniciales
 ├── src/
 │   ├── components/
 │   │   ├── CityPanel.jsx
 │   │   ├── CitySearch.jsx
 │   │   ├── CitySkyline.jsx
+│   │   ├── FlightConnector.jsx
+│   │   ├── MoonPhaseViewer.jsx
 │   │   └── NoteBox.jsx
 │   ├── utils/
+│   │   ├── moon.js
 │   │   └── time.js
 │   ├── App.jsx
 │   ├── index.css
@@ -51,10 +55,12 @@ Crea un archivo `.env.local` (o `.env`) basado en `.env.example`:
 cp .env.example .env.local
 ```
 
-Y pega tu `DATABASE_URL` de Neon:
+Y pega tu `DATABASE_URL` de Neon (y opcionalmente tus credenciales de [AstronomyAPI](https://astronomyapi.com) para gráficos PNG reales cacheados en Neon):
 
 ```env
 DATABASE_URL="postgresql://usuario:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require"
+ASTRONOMY_APP_ID="tu-app-id"
+ASTRONOMY_APP_SECRET="tu-app-secret"
 ```
 
 ### 3. Instalar dependencias
@@ -77,5 +83,5 @@ vercel dev
 ## Despliegue en Vercel
 
 1. Sube el repositorio a GitHub / GitLab / Bitbucket e impórtalo en [Vercel](https://vercel.com), o ejecuta `vercel --prod`.
-2. Añade la variable de entorno `DATABASE_URL` en **Project Settings → Environment Variables**.
+2. Añade las variables de entorno `DATABASE_URL`, `ASTRONOMY_APP_ID` y `ASTRONOMY_APP_SECRET` en **Project Settings → Environment Variables**.
 3. Despliega. `vercel.json` ya está configurado para servir el build de Vite y enrutar `/api/*` a las funciones serverless.

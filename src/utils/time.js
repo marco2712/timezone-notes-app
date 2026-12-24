@@ -51,6 +51,22 @@ export function getTimeDetails(date, timeZone) {
   };
 }
 
+/**
+ * Devuelve la fecha local en formato YYYY-MM-DD para una zona horaria IANA.
+ */
+export function getLocalIsoDate(date, timeZone) {
+  const safeTz = isValidTimeZone(timeZone) ? timeZone : 'UTC';
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: safeTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.year}-${map.month}-${map.day}`;
+}
+
 export function isValidTimeZone(tz) {
   if (!tz || typeof tz !== 'string') return false;
   try {
@@ -122,28 +138,13 @@ export function formatTimeDifference(date, tzA, tzB) {
 }
 
 /**
- * Formatea una fecha ISO de nota con tiempo relativo y hora local del dispositivo.
+ * Formatea una fecha ISO de nota de forma natural y legible en hora local
+ * (ej. "Hoy a las 21:34", "Ayer a las 19:05", "22 dic · 14:20").
  */
 export function formatNoteTimestamp(isoString, now = new Date()) {
   if (!isoString) return '';
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return '';
-
-  const diffSec = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
-
-  let relative;
-  if (diffSec < 45) {
-    relative = 'hace un momento';
-  } else if (diffSec < 3600) {
-    const mins = Math.floor(diffSec / 60);
-    relative = `hace ${mins} min`;
-  } else if (diffSec < 86400) {
-    const hrs = Math.floor(diffSec / 3600);
-    relative = hrs === 1 ? 'hace 1 h' : `hace ${hrs} h`;
-  } else {
-    const days = Math.floor(diffSec / 86400);
-    relative = days === 1 ? 'ayer' : `hace ${days} días`;
-  }
 
   const localTime = new Intl.DateTimeFormat('es-ES', {
     hour: '2-digit',
@@ -151,5 +152,44 @@ export function formatNoteTimestamp(isoString, now = new Date()) {
     hourCycle: 'h23',
   }).format(date);
 
-  return `${relative} · ${localTime}`;
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dayDiff = Math.round(
+    (startOfDay(now).getTime() - startOfDay(date).getTime()) / 86400000
+  );
+
+  if (dayDiff === 0) {
+    return `Hoy a las ${localTime}`;
+  }
+  if (dayDiff === 1) {
+    return `Ayer a las ${localTime}`;
+  }
+
+  const sameYear = date.getFullYear() === now.getFullYear();
+  const shortDate = new Intl.DateTimeFormat('es-ES', {
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(date);
+
+  return `${shortDate} · ${localTime}`;
+}
+
+/**
+ * Devuelve la fecha y hora completa en español para tooltips de notas.
+ */
+export function formatNoteFullTimestamp(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const formatted = new Intl.DateTimeFormat('es-ES', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date);
+
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }

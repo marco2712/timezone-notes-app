@@ -108,6 +108,8 @@ export default function CitySearch({
     onSelect({
       city_name: formattedName,
       city_tz: item.timezone,
+      ...(typeof item.latitude === 'number' ? { city_lat: item.latitude } : {}),
+      ...(typeof item.longitude === 'number' ? { city_lon: item.longitude } : {}),
     });
     setOpen(false);
   }

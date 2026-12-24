@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import CityPanel from './components/CityPanel.jsx';
 import FlightConnector, { MobileFlightConnector } from './components/FlightConnector.jsx';
+import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
 import NoteBox from './components/NoteBox.jsx';
-import { formatTimeDifference } from './utils/time.js';
+import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
 
 const DEFAULT_CONFIG = {
   person_a_name: 'Persona A',
   city_a_name: 'Turín, IT',
   city_a_tz: 'Europe/Rome',
+  city_a_lat: 45.0703,
+  city_a_lon: 7.6869,
   person_b_name: 'Persona B',
   city_b_name: 'Cali, CO',
   city_b_tz: 'America/Bogota',
+  city_b_lat: 3.4516,
+  city_b_lon: -76.532,
 };
 
 const POLL_INTERVAL_MS = 15000;
@@ -106,6 +111,8 @@ export default function App() {
       ...prev,
       ...(payload.city_name ? { [`city_${side}_name`]: payload.city_name } : {}),
       ...(payload.city_tz ? { [`city_${side}_tz`]: payload.city_tz } : {}),
+      ...(payload.city_lat !== undefined ? { [`city_${side}_lat`]: payload.city_lat } : {}),
+      ...(payload.city_lon !== undefined ? { [`city_${side}_lon`]: payload.city_lon } : {}),
       ...(payload.person_name ? { [`person_${side}_name`]: payload.person_name } : {}),
     }));
 
@@ -156,6 +163,9 @@ export default function App() {
   }
 
   const timeDiffLabel = formatTimeDifference(now, config.city_a_tz, config.city_b_tz);
+  const moonDate = getLocalIsoDate(now, config.city_a_tz);
+  const moonLat = config.city_a_lat ?? DEFAULT_CONFIG.city_a_lat;
+  const moonLon = config.city_a_lon ?? DEFAULT_CONFIG.city_a_lon;
 
   return (
     <div
@@ -164,53 +174,21 @@ export default function App() {
       }`}
     >
       <div className="w-full max-w-4xl space-y-4 md:space-y-5">
-        {/* Cabecera sutil */}
-        <header className="px-1 space-y-1">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 shrink-0">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                className={`w-5 h-5 shrink-0 transition-colors ${
-                  isDark ? 'text-[#9CB0E3]' : 'text-[#6E6A63]'
-                }`}
-                aria-hidden="true"
-              >
-                <path
-                  d="M20.354 14.354A8.5 8.5 0 0 1 9.646 3.646 8.502 8.502 0 1 0 20.354 14.354Z"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <h1
-                className={`whitespace-nowrap text-sm sm:text-[15px] font-medium tracking-tight transition-colors ${
-                  isDark ? 'text-[#DCE2F2]' : 'text-[#4A4742]'
-                }`}
-              >
-                Bajo la misma luna
-              </h1>
-            </div>
-
-            {statusNotice && (
-              <span
-                className={`hidden md:inline-block text-[11px] truncate max-w-xs ${
-                  isDark ? 'text-[#8C98B8]' : 'text-[#9C978E]'
-                }`}
-                title={statusNotice}
-              >
-                {statusNotice}
-              </span>
-            )}
-          </div>
+        {/* Cabecera centrada con la luna y su fase */}
+        <header className="flex flex-col items-center justify-center gap-2 pt-1 pb-1">
+          <MoonPhaseViewer
+            date={moonDate}
+            lat={moonLat}
+            lon={moonLon}
+            isDark={isDark}
+          />
 
           {statusNotice && (
             <p
-              className={`md:hidden text-[11px] leading-snug ${
+              className={`text-[11px] leading-snug text-center max-w-md ${
                 isDark ? 'text-[#8C98B8]' : 'text-[#9C978E]'
               }`}
+              title={statusNotice}
             >
               {statusNotice}
             </p>

@@ -1,0 +1,151 @@
+const RAD = Math.PI / 180;
+const DAY_MS = 1000 * 60 * 60 * 24;
+const J1970 = 2440588;
+const J2000 = 2451545;
+const OBLIQUITY = RAD * 23.4397;
+const SYNODIC_MONTH = 29.53058867;
+
+function toDays(date) {
+  return date.valueOf() / DAY_MS - 0.5 + J1970 - J2000;
+}
+
+function rightAscension(l, b) {
+  return Math.atan2(
+    Math.sin(l) * Math.cos(OBLIQUITY) - Math.tan(b) * Math.sin(OBLIQUITY),
+    Math.cos(l)
+  );
+}
+
+function declination(l, b) {
+  return Math.asin(
+    Math.sin(b) * Math.cos(OBLIQUITY) +
+      Math.cos(b) * Math.sin(OBLIQUITY) * Math.sin(l)
+  );
+}
+
+function solarMeanAnomaly(d) {
+  return RAD * (357.5291 + 0.98560028 * d);
+}
+
+function eclipticLongitude(M) {
+  const C =
+    RAD *
+    (1.9148 * Math.sin(M) +
+      0.02 * Math.sin(2 * M) +
+      0.0003 * Math.sin(3 * M));
+  const P = RAD * 102.9372;
+  return M + C + P + Math.PI;
+}
+
+function sunCoords(d) {
+  const M = solarMeanAnomaly(d);
+  const L = eclipticLongitude(M);
+  return {
+    dec: declination(L, 0),
+    ra: rightAscension(L, 0),
+  };
+}
+
+function moonCoords(d) {
+  const L = RAD * (218.316 + 13.176396 * d);
+  const M = RAD * (134.963 + 13.064993 * d);
+  const F = RAD * (93.272 + 13.22935 * d);
+
+  const l = L + RAD * 6.289 * Math.sin(M);
+  const b = RAD * 5.128 * Math.sin(F);
+  const dt = 385001 - 20905 * Math.cos(M);
+
+  return {
+    ra: rightAscension(l, b),
+    dec: declination(l, b),
+    dist: dt,
+  };
+}
+
+/**
+ * Calcula matemáticamente la iluminación lunar, fase (0..1), edad en días
+ * y nombre de la fase en español para una fecha dada (algoritmo de Jean Meeus / SunCalc).
+ */
+export function getMoonIllumination(date = new Date()) {
+  const safeDate =
+    typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? new Date(`${date}T12:00:00Z`)
+      : date instanceof Date
+      ? date
+      : new Date();
+
+  const d = toDays(safeDate);
+  const s = sunCoords(d);
+  const m = moonCoords(d);
+
+  const sdist = 149598000;
+  const phi = Math.acos(
+    Math.min(
+      1,
+      Math.max(
+        -1,
+        Math.sin(s.dec) * Math.sin(m.dec) +
+          Math.cos(s.dec) * Math.cos(m.dec) * Math.cos(s.ra - m.ra)
+      )
+    )
+  );
+  const inc = Math.atan2(sdist * Math.sin(phi), m.dist - sdist * Math.cos(phi));
+  const angle = Math.atan2(
+    Math.cos(s.dec) * Math.sin(s.ra - m.ra),
+    Math.sin(s.dec) * Math.cos(m.dec) -
+      Math.cos(s.dec) * Math.sin(m.dec) * Math.cos(s.ra - m.ra)
+  );
+
+  const fraction = (1 + Math.cos(inc)) / 2;
+  const phase = 0.5 + (0.5 * inc * (angle < 0 ? -1 : 1)) / Math.PI;
+  const ageDays = phase * SYNODIC_MONTH;
+
+  return {
+    fraction,
+    illuminationPercent: Math.round(fraction * 100),
+    phase,
+    ageDays: Number(ageDays.toFixed(1)),
+    phaseName: getMoonPhaseNameEs(phase),
+  };
+}
+
+export function getMoonPhaseNameEs(phase) {
+  if (phase < 0.03 || phase >= 0.97) return 'Luna nueva';
+  if (phase < 0.22) return 'Luna creciente';
+  if (phase < 0.28) return 'Cuarto creciente';
+  if (phase < 0.47) return 'Gibosa creciente';
+  if (phase < 0.53) return 'Luna llena';
+  if (phase < 0.72) return 'Gibosa menguante';
+  if (phase < 0.78) return 'Cuarto menguante';
+  return 'Luna menguante';
+}
+
+export function getHemisphereOrientation(lat = 0) {
+  return Number(lat) < 0 ? 'south-up' : 'north-up';
+}
+
+/**
+ * Genera el path SVG de la porción iluminada de la luna para un círculo centrado
+ * en (cx, cy) con radio r en vista north-up (rotar 180° para south-up).
+ */
+export function buildLitMoonPath(phase, cx = 50, cy = 50, r = 44) {
+  if (phase <= 0.015 || phase >= 0.985) {
+    return '';
+  }
+  if (phase >= 0.485 && phase <= 0.515) {
+    return `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx} ${cy + r} A ${r} ${r} 0 1 1 ${cx} ${cy - r} Z`;
+  }
+
+  const isWaxing = phase < 0.5;
+  const outerSweep = isWaxing ? 1 : 0;
+  const cosVal = Math.cos(phase * 2 * Math.PI);
+  const rx = Math.max(0.01, Math.abs(cosVal) * r);
+  const innerSweep = isWaxing ? (cosVal >= 0 ? 0 : 1) : cosVal >= 0 ? 1 : 0;
+
+  return [
+    `M ${cx} ${cy - r}`,
+    `A ${r} ${r} 0 0 ${outerSweep} ${cx} ${cy + r}`,
+    `A ${rx.toFixed(2)} ${r} 0 0 ${innerSweep} ${cx} ${cy - r}`,
+    'Z',
+  ].join(' ');
+}
