@@ -1,7 +1,9 @@
 -- Esquema de base de datos para "Bajo la misma luna" (Neon PostgreSQL)
 
-CREATE TABLE IF NOT EXISTS board_config (
-  id INT PRIMARY KEY DEFAULT 1,
+-- Tableros / parejas (soporta múltiples usuarios/parejas con su propia URL /<slug>)
+CREATE TABLE IF NOT EXISTS boards (
+  id SERIAL PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
   person_a_name TEXT NOT NULL DEFAULT 'Persona A',
   city_a_name TEXT NOT NULL DEFAULT 'Turín, IT',
   city_a_tz TEXT NOT NULL DEFAULT 'Europe/Rome',
@@ -12,18 +14,20 @@ CREATE TABLE IF NOT EXISTS board_config (
   city_b_tz TEXT NOT NULL DEFAULT 'America/Bogota',
   city_b_lat DOUBLE PRECISION NOT NULL DEFAULT 3.4516,
   city_b_lon DOUBLE PRECISION NOT NULL DEFAULT -76.5320,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  CONSTRAINT board_config_single_row CHECK (id = 1)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS notes (
   id SERIAL PRIMARY KEY,
+  board_id INT REFERENCES boards(id) ON DELETE CASCADE,
   author_name TEXT NOT NULL,
   content VARCHAR(280) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_notes_created_at_desc ON notes (created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_board_created ON notes (board_id, created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS moon_phases (
   id SERIAL PRIMARY KEY,
@@ -38,9 +42,9 @@ CREATE TABLE IF NOT EXISTS moon_phases (
 
 CREATE INDEX IF NOT EXISTS idx_moon_phases_lookup ON moon_phases (obs_date, lat, lon, orientation);
 
--- Configuración inicial por defecto (Turín, IT y Cali, CO)
-INSERT INTO board_config (
-  id,
+-- Tablero principal por defecto (Turín, IT y Cali, CO) accesible en "/"
+INSERT INTO boards (
+  slug,
   person_a_name,
   city_a_name,
   city_a_tz,
@@ -53,7 +57,7 @@ INSERT INTO board_config (
   city_b_lon
 )
 VALUES (
-  1,
+  'default',
   'Persona A',
   'Turín, IT',
   'Europe/Rome',
@@ -65,11 +69,14 @@ VALUES (
   3.4516,
   -76.5320
 )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (slug) DO NOTHING;
 
--- Nota inicial de bienvenida (solo si aún no existen notas)
-INSERT INTO notes (author_name, content)
+-- Nota inicial de bienvenida en el tablero por defecto (solo si aún no existen notas)
+INSERT INTO notes (board_id, author_name, content)
 SELECT
-  'Persona A',
-  'Bienvenidos a Bajo la misma luna. Deja aquí una pequeña nota para la próxima vez que miremos la hora.'
-WHERE NOT EXISTS (SELECT 1 FROM notes);
+  b.id,
+  b.person_a_name,
+  'Bienvenidos. Deja aquí una pequeña nota para la próxima vez que miremos la hora.'
+FROM boards b
+WHERE b.slug = 'default'
+  AND NOT EXISTS (SELECT 1 FROM notes WHERE board_id = b.id);

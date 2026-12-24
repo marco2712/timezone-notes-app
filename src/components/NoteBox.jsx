@@ -3,15 +3,22 @@ import { Clock, Loader2, PenLine, RotateCcw, Send } from 'lucide-react';
 import { formatNoteFullTimestamp, formatNoteTimestamp } from '../utils/time.js';
 
 const MAX_LENGTH = 280;
-const AUTHORS = ['Camila', 'Antonio'];
 
 export default function NoteBox({
   latestNote,
   now,
+  personAName = 'Persona A',
+  personBName = 'Persona B',
   isDark = false,
   sending,
   onSendNote,
 }) {
+  const authorA = personAName?.trim() || 'Persona A';
+  const authorB = personBName?.trim() || 'Persona B';
+  const authors =
+    authorA.toLowerCase() === authorB.toLowerCase()
+      ? [authorA]
+      : [authorA, authorB];
   // null = cerrado | 'choose' = elegir Camila o Antonio | 'write' = escribir nota
   const [step, setStep] = useState(null);
   const [selectedAuthor, setSelectedAuthor] = useState('');
@@ -152,7 +159,7 @@ export default function NoteBox({
         </div>
       )}
 
-      {/* Paso 1: Elegir entre Camila o Antonio */}
+      {/* Paso 1: Elegir quién escribe la nota según los nombres de la pareja */}
       {step === 'choose' && (
         <div
           className={`rounded-2xl border p-5 shadow-sm text-center transition-colors duration-500 ${
@@ -169,8 +176,8 @@ export default function NoteBox({
             ¿Quién escribe la nota?
           </p>
 
-          <div className="mt-4 flex items-center justify-center gap-3">
-            {AUTHORS.map((name) => (
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+            {authors.map((name) => (
               <button
                 key={name}
                 type="button"

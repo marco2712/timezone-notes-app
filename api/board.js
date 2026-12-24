@@ -1,4 +1,12 @@
-import { ensureSchema, getSql, isValidTimeZone, parseJsonBody, sendJson } from './_db.js';
+import {
+  ensureSchema,
+  getQueryParams,
+  getSql,
+  isValidTimeZone,
+  normalizeSlug,
+  parseJsonBody,
+  sendJson,
+} from './_db.js';
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
@@ -6,14 +14,20 @@ export default async function handler(req, res) {
     return sendJson(res, 200, { ok: true });
   }
 
+  const query = getQueryParams(req);
+
   if (req.method === 'GET') {
+    const rawSlug = typeof query.slug === 'string' ? query.slug : 'default';
+    const slug = normalizeSlug(rawSlug) || 'default';
+
     try {
       const sql = getSql();
       await ensureSchema(sql);
 
-      let configs = await sql`
+      const boards = await sql`
         SELECT
           id,
+          slug,
           person_a_name,
           city_a_name,
           city_a_tz,
@@ -24,38 +38,31 @@ export default async function handler(req, res) {
           city_b_tz,
           city_b_lat,
           city_b_lon,
+          created_at,
           updated_at
-        FROM board_config
-        WHERE id = 1
+        FROM boards
+        WHERE slug = ${slug}
         LIMIT 1
       `;
 
-      if (configs.length === 0) {
-        configs = await sql`
-          INSERT INTO board_config (
-            id, person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
-            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
-          )
-          VALUES (
-            1, 'Persona A', 'Turín, IT', 'Europe/Rome', 45.0703, 7.6869,
-            'Persona B', 'Cali, CO', 'America/Bogota', 3.4516, -76.5320
-          )
-          ON CONFLICT (id) DO NOTHING
-          RETURNING
-            id, person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
-            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon, updated_at
-        `;
+      const board = boards[0];
+      if (!board) {
+        return sendJson(res, 404, {
+          error: `No encontramos el espacio "${slug}".`,
+          notFound: true,
+        });
       }
 
       const recentNotes = await sql`
-        SELECT id, author_name, content, created_at
+        SELECT id, board_id, author_name, content, created_at
         FROM notes
+        WHERE board_id = ${board.id}
         ORDER BY created_at DESC, id DESC
         LIMIT 5
       `;
 
       return sendJson(res, 200, {
-        config: configs[0] || null,
+        config: board,
         latestNote: recentNotes[0] || null,
         recentNotes,
       });
@@ -74,6 +81,14 @@ export default async function handler(req, res) {
     } catch {
       return sendJson(res, 400, { error: 'JSON inválido en el cuerpo de la petición.' });
     }
+
+    const rawSlug =
+      typeof body.slug === 'string'
+        ? body.slug
+        : typeof query.slug === 'string'
+        ? query.slug
+        : 'default';
+    const slug = normalizeSlug(rawSlug) || 'default';
 
     const updates = {};
 
@@ -157,25 +172,21 @@ export default async function handler(req, res) {
 
       const existingRows = await sql`
         SELECT
+          id, slug,
           person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
           person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
-        FROM board_config
-        WHERE id = 1
+        FROM boards
+        WHERE slug = ${slug}
         LIMIT 1
       `;
 
-      const current = existingRows[0] || {
-        person_a_name: 'Persona A',
-        city_a_name: 'Turín, IT',
-        city_a_tz: 'Europe/Rome',
-        city_a_lat: 45.0703,
-        city_a_lon: 7.6869,
-        person_b_name: 'Persona B',
-        city_b_name: 'Cali, CO',
-        city_b_tz: 'America/Bogota',
-        city_b_lat: 3.4516,
-        city_b_lon: -76.532,
-      };
+      const current = existingRows[0];
+      if (!current) {
+        return sendJson(res, 404, {
+          error: `No encontramos el espacio "${slug}".`,
+          notFound: true,
+        });
+      }
 
       const next = {
         person_a_name: updates.person_a_name ?? current.person_a_name,
@@ -191,39 +202,25 @@ export default async function handler(req, res) {
       };
 
       const updated = await sql`
-        INSERT INTO board_config (
-          id, person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
-          person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon, updated_at
-        )
-        VALUES (
-          1,
-          ${next.person_a_name},
-          ${next.city_a_name},
-          ${next.city_a_tz},
-          ${next.city_a_lat},
-          ${next.city_a_lon},
-          ${next.person_b_name},
-          ${next.city_b_name},
-          ${next.city_b_tz},
-          ${next.city_b_lat},
-          ${next.city_b_lon},
-          NOW()
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          person_a_name = EXCLUDED.person_a_name,
-          city_a_name = EXCLUDED.city_a_name,
-          city_a_tz = EXCLUDED.city_a_tz,
-          city_a_lat = EXCLUDED.city_a_lat,
-          city_a_lon = EXCLUDED.city_a_lon,
-          person_b_name = EXCLUDED.person_b_name,
-          city_b_name = EXCLUDED.city_b_name,
-          city_b_tz = EXCLUDED.city_b_tz,
-          city_b_lat = EXCLUDED.city_b_lat,
-          city_b_lon = EXCLUDED.city_b_lon,
+        UPDATE boards
+        SET
+          person_a_name = ${next.person_a_name},
+          city_a_name = ${next.city_a_name},
+          city_a_tz = ${next.city_a_tz},
+          city_a_lat = ${next.city_a_lat},
+          city_a_lon = ${next.city_a_lon},
+          person_b_name = ${next.person_b_name},
+          city_b_name = ${next.city_b_name},
+          city_b_tz = ${next.city_b_tz},
+          city_b_lat = ${next.city_b_lat},
+          city_b_lon = ${next.city_b_lon},
           updated_at = NOW()
+        WHERE id = ${current.id}
         RETURNING
-          id, person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
-          person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon, updated_at
+          id, slug,
+          person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
+          person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
+          created_at, updated_at
       `;
 
       return sendJson(res, 200, { config: updated[0] });

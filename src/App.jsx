@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import AdminPanel from './components/AdminPanel.jsx';
 import CityPanel from './components/CityPanel.jsx';
 import FlightConnector, { MobileFlightConnector } from './components/FlightConnector.jsx';
 import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
@@ -6,6 +7,7 @@ import NoteBox from './components/NoteBox.jsx';
 import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
 
 const DEFAULT_CONFIG = {
+  slug: 'default',
   person_a_name: 'Persona A',
   city_a_name: 'Turín, IT',
   city_a_tz: 'Europe/Rome',
@@ -25,30 +27,29 @@ function getSystemPrefersDark() {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-export default function App() {
+function parseRoute(pathname = '/') {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/admin' || clean.startsWith('/admin/')) {
+    return { view: 'admin', slug: null };
+  }
+  if (clean === '/') {
+    return { view: 'board', slug: 'default' };
+  }
+  const segments = clean.split('/').filter(Boolean);
+  if (segments[0] === 'b' && segments[1]) {
+    return { view: 'board', slug: decodeURIComponent(segments[1]) };
+  }
+  return { view: 'board', slug: decodeURIComponent(segments[0]) };
+}
+
+function CoupleBoard({ boardSlug, isDark, onNavigate }) {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [latestNote, setLatestNote] = useState(null);
+  const [notFound, setNotFound] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [savingSide, setSavingSide] = useState(null);
   const [sendingNote, setSendingNote] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
-  const [isDark, setIsDark] = useState(getSystemPrefersDark);
-
-  // Escuchar en vivo los cambios del tema claro/oscuro del sistema operativo
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    setIsDark(mediaQuery.matches);
-
-    const handleChange = (event) => setIsDark(event.matches);
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
-
-  // Sincronizar color de fondo del body con el tema actual
-  useEffect(() => {
-    document.body.style.backgroundColor = isDark ? '#0D121F' : '#F8F7F4';
-  }, [isDark]);
 
   // Reloj en vivo cada segundo
   useEffect(() => {
@@ -58,18 +59,25 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
-  // Obtener tablero y notas desde /api/board
+  // Obtener tablero y notas desde /api/board?slug=...
   const fetchBoard = useCallback(async () => {
     try {
-      const response = await fetch('/api/board', { cache: 'no-store' });
+      const url = `/api/board?slug=${encodeURIComponent(boardSlug)}`;
+      const response = await fetch(url, { cache: 'no-store' });
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         throw new Error('La API /api/board no está activa (usa vercel dev o despliega en Vercel).');
       }
       const data = await response.json();
+      if (response.status === 404 || data.notFound) {
+        setNotFound(true);
+        setStatusNotice('');
+        return;
+      }
       if (!response.ok) {
         throw new Error(data.error || `Error del servidor (HTTP ${response.status})`);
       }
+      setNotFound(false);
       if (data.config) {
         setConfig(data.config);
       }
@@ -78,7 +86,14 @@ export default function App() {
     } catch (err) {
       setStatusNotice(err.message || 'Sin conexión con el servidor. Mostrando estado local.');
     }
-  }, []);
+  }, [boardSlug]);
+
+  // Reiniciar estado al cambiar de tablero (slug)
+  useEffect(() => {
+    setNotFound(false);
+    setLatestNote(null);
+    setStatusNotice('');
+  }, [boardSlug]);
 
   // Carga inicial, polling cada 15s y refresco al recuperar foco
   useEffect(() => {
@@ -120,7 +135,7 @@ export default function App() {
       const response = await fetch('/api/board', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ side, ...payload }),
+        body: JSON.stringify({ slug: boardSlug, side, ...payload }),
       });
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
@@ -147,7 +162,7 @@ export default function App() {
       const response = await fetch('/api/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ author_name, content }),
+        body: JSON.stringify({ slug: boardSlug, author_name, content }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -160,6 +175,54 @@ export default function App() {
     } finally {
       setSendingNote(false);
     }
+  }
+
+  if (notFound) {
+    return (
+      <div
+        className={`min-h-screen flex items-center justify-center px-4 py-10 transition-colors duration-500 ${
+          isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+        }`}
+      >
+        <div
+          className={`w-full max-w-md rounded-2xl border p-7 text-center shadow-sm space-y-4 ${
+            isDark
+              ? 'border-[#232D47] bg-[#151C2E] shadow-black/25'
+              : 'border-[#E7E5E0] bg-white shadow-black/[0.02]'
+          }`}
+        >
+          <h1 className="text-lg font-semibold tracking-tight">Espacio no encontrado</h1>
+          <p className={`text-sm ${isDark ? 'text-[#96A2C2]' : 'text-[#73706A]'}`}>
+            No existe ninguna pareja registrada con el enlace{' '}
+            <code className="font-mono text-xs">/{boardSlug}</code>.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('/')}
+              className={`rounded-xl px-4 py-2 text-xs font-medium transition-colors ${
+                isDark
+                  ? 'bg-[#E8ECF8] text-[#111728] hover:bg-white'
+                  : 'bg-[#1F1E1C] text-white hover:bg-[#35332F]'
+              }`}
+            >
+              Ir al tablero principal
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/admin')}
+              className={`rounded-xl border px-4 py-2 text-xs font-medium transition-colors ${
+                isDark
+                  ? 'border-[#273352] bg-[#1B243B] text-[#DCE2F2] hover:bg-[#232F4D]'
+                  : 'border-[#E7E5E0] bg-[#FAF9F6] text-[#4A4742] hover:bg-[#F1EFE9]'
+              }`}
+            >
+              Ir a /admin
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const timeDiffLabel = formatTimeDifference(now, config.city_a_tz, config.city_b_tz);
@@ -253,11 +316,67 @@ export default function App() {
         <NoteBox
           latestNote={latestNote}
           now={now}
+          personAName={config.person_a_name}
+          personBName={config.person_b_name}
           isDark={isDark}
           sending={sendingNote}
           onSendNote={handleSendNote}
         />
       </div>
     </div>
+  );
+}
+
+export default function App() {
+  const [isDark, setIsDark] = useState(getSystemPrefersDark);
+  const [pathname, setPathname] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
+
+  // Escuchar en vivo los cambios del tema claro/oscuro del sistema operativo
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    setIsDark(mediaQuery.matches);
+
+    const handleChange = (event) => setIsDark(event.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  // Sincronizar color de fondo del body con el tema actual
+  useEffect(() => {
+    document.body.style.backgroundColor = isDark ? '#0D121F' : '#F8F7F4';
+  }, [isDark]);
+
+  // Navegación SPA para /, /admin y /<slug>
+  useEffect(() => {
+    function handlePopState() {
+      setPathname(window.location.pathname);
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = useCallback((nextPath) => {
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+      setPathname(nextPath);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  const route = parseRoute(pathname);
+
+  if (route.view === 'admin') {
+    return <AdminPanel isDark={isDark} onNavigate={navigate} />;
+  }
+
+  return (
+    <CoupleBoard
+      boardSlug={route.slug}
+      isDark={isDark}
+      onNavigate={navigate}
+    />
   );
 }

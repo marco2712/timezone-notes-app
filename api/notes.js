@@ -1,4 +1,10 @@
-import { ensureSchema, getSql, parseJsonBody, sendJson } from './_db.js';
+import {
+  ensureSchema,
+  getSql,
+  normalizeSlug,
+  parseJsonBody,
+  sendJson,
+} from './_db.js';
 
 const MAX_NOTE_LENGTH = 280;
 
@@ -22,6 +28,10 @@ export default async function handler(req, res) {
 
   const authorName = typeof body.author_name === 'string' ? body.author_name.trim() : '';
   const content = typeof body.content === 'string' ? body.content.trim() : '';
+  const slug =
+    typeof body.slug === 'string' && body.slug.trim()
+      ? normalizeSlug(body.slug) || 'default'
+      : 'default';
 
   if (!authorName) {
     return sendJson(res, 400, { error: 'Debes indicar quién escribe la nota.' });
@@ -41,10 +51,21 @@ export default async function handler(req, res) {
   try {
     const sql = getSql();
     await ensureSchema(sql);
+
+    const boards = await sql`
+      SELECT id FROM boards WHERE slug = ${slug} LIMIT 1
+    `;
+    const board = boards[0];
+    if (!board) {
+      return sendJson(res, 404, {
+        error: `No encontramos el espacio "${slug}".`,
+      });
+    }
+
     const inserted = await sql`
-      INSERT INTO notes (author_name, content)
-      VALUES (${authorName}, ${content})
-      RETURNING id, author_name, content, created_at
+      INSERT INTO notes (board_id, author_name, content)
+      VALUES (${board.id}, ${authorName}, ${content})
+      RETURNING id, board_id, author_name, content, created_at
     `;
 
     return sendJson(res, 201, { note: inserted[0] });
