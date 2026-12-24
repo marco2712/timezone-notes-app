@@ -9,6 +9,37 @@ import WelcomeScreen from './components/WelcomeScreen.jsx';
 import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
 
 const POLL_INTERVAL_MS = 15000;
+const REMEMBERED_BOARD_KEY = 'bajo_luna_board_slug';
+const RESERVED_PATHS = new Set(['admin', 'api', 'b', 'default', 'login', 'assets']);
+
+function getRememberedBoardSlug() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = (window.localStorage.getItem(REMEMBERED_BOARD_KEY) || '').trim();
+    if (!raw || RESERVED_PATHS.has(raw) || raw.includes('/')) return '';
+    return raw;
+  } catch {
+    return '';
+  }
+}
+
+function saveRememberedBoardSlug(slug) {
+  if (typeof window === 'undefined' || !slug || RESERVED_PATHS.has(slug)) return;
+  try {
+    window.localStorage.setItem(REMEMBERED_BOARD_KEY, slug);
+  } catch {
+    // Ignorar si el navegador bloquea localStorage
+  }
+}
+
+function clearRememberedBoardSlug() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(REMEMBERED_BOARD_KEY);
+  } catch {
+    // Ignorar si el navegador bloquea localStorage
+  }
+}
 
 function getSystemPrefersDark() {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -30,7 +61,7 @@ function parseRoute(pathname = '/') {
   return { view: 'board', slug: decodeURIComponent(segments[0]) };
 }
 
-function CoupleBoard({ boardSlug, isDark, onNavigate }) {
+function CoupleBoard({ boardSlug, isDark, onLeaveBoard }) {
   const [config, setConfig] = useState(null);
   const [latestNote, setLatestNote] = useState(null);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -59,6 +90,9 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
       }
       const data = await response.json();
       if (response.status === 404 || data.notFound) {
+        if (getRememberedBoardSlug() === boardSlug) {
+          clearRememberedBoardSlug();
+        }
         setNotFound(true);
         setStatusNotice('');
         return;
@@ -69,6 +103,9 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
       setNotFound(false);
       if (data.config) {
         setConfig(data.config);
+        if (data.config.slug) {
+          saveRememberedBoardSlug(data.config.slug);
+        }
       }
       setLatestNote(data.latestNote ?? null);
       setStatusNotice('');
@@ -211,7 +248,7 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
           <div className="flex items-center justify-center gap-2 pt-2">
             <button
               type="button"
-              onClick={() => onNavigate('/')}
+              onClick={onLeaveBoard}
               className={`rounded-xl px-4 py-2 text-xs font-medium transition-colors ${
                 isDark
                   ? 'bg-[#E8ECF8] text-[#111728] hover:bg-white'
@@ -328,7 +365,7 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
         <div className="pt-1 text-center">
           <button
             type="button"
-            onClick={() => onNavigate('/')}
+            onClick={onLeaveBoard}
             className={`text-xs transition-colors ${
               isDark ? 'text-[#6E7A9C] hover:text-[#DCE2F2]' : 'text-[#A39E95] hover:text-[#4A4742]'
             }`}
@@ -343,9 +380,19 @@ function CoupleBoard({ boardSlug, isDark, onNavigate }) {
 
 export default function App() {
   const [isDark, setIsDark] = useState(getSystemPrefersDark);
-  const [pathname, setPathname] = useState(() =>
-    typeof window !== 'undefined' ? window.location.pathname : '/'
-  );
+  const [pathname, setPathname] = useState(() => {
+    if (typeof window === 'undefined') return '/';
+    const current = window.location.pathname || '/';
+    if (current === '/') {
+      const saved = getRememberedBoardSlug();
+      if (saved) {
+        const target = `/${saved}`;
+        window.history.replaceState({}, '', target);
+        return target;
+      }
+    }
+    return current;
+  });
 
   // Escuchar en vivo los cambios del tema claro/oscuro del sistema operativo
   useEffect(() => {
@@ -380,6 +427,19 @@ export default function App() {
     }
   }, []);
 
+  const handleEnterBoard = useCallback(
+    (slug) => {
+      saveRememberedBoardSlug(slug);
+      navigate(`/${slug}`);
+    },
+    [navigate]
+  );
+
+  const handleLeaveBoard = useCallback(() => {
+    clearRememberedBoardSlug();
+    navigate('/');
+  }, [navigate]);
+
   const route = parseRoute(pathname);
 
   if (route.view === 'admin') {
@@ -390,7 +450,7 @@ export default function App() {
     return (
       <WelcomeScreen
         isDark={isDark}
-        onEnterBoard={(slug) => navigate(`/${slug}`)}
+        onEnterBoard={handleEnterBoard}
       />
     );
   }
@@ -399,7 +459,7 @@ export default function App() {
     <CoupleBoard
       boardSlug={route.slug}
       isDark={isDark}
-      onNavigate={navigate}
+      onLeaveBoard={handleLeaveBoard}
     />
   );
 }
