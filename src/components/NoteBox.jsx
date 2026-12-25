@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Clock, Loader2, PenLine, RotateCcw, Send } from 'lucide-react';
+import LinkifiedText from './LinkifiedText.jsx';
 import { formatTemplate, getTranslations } from '../utils/i18n.js';
 import {
   formatNoteFullTimestamp,
@@ -186,7 +187,7 @@ export default function NoteBox({
                 isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
               }`}
             >
-              {latestNote.content}
+              <LinkifiedText text={latestNote.content} isDark={isDark} />
             </p>
           ) : (
             <p

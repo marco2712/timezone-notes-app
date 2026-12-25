@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import CitySearch from './CitySearch.jsx';
+import LinkifiedText from './LinkifiedText.jsx';
 import { getTranslations } from '../utils/i18n.js';
 import { formatNoteFullTimestamp, formatNoteTimestamp } from '../utils/time.js';
 
@@ -1100,7 +1101,7 @@ export default function AdminPanel({ isDark = false, lang = 'es', locale = 'es-E
                         isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
                       }`}
                     >
-                      {note.content}
+                      <LinkifiedText text={note.content} isDark={isDark} />
                     </p>
 
                     <div
