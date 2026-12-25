@@ -15,7 +15,8 @@ function getSigningSecret() {
 
 function signBoardPayload(board, expStr) {
   const secret = getSigningSecret();
-  const payload = `board:${board.id}:${board.slug}:${board.access_code || ''}:${expStr}`;
+  const code = String(board.access_code ?? '').trim();
+  const payload = `board:${board.id}:${board.slug}:${code}:${expStr}`;
   return crypto
     .createHmac('sha256', secret)
     .update(payload, 'utf8')
@@ -23,14 +24,16 @@ function signBoardPayload(board, expStr) {
 }
 
 export function createBoardToken(board) {
-  if (!board || !board.id || !board.slug || !board.access_code) return null;
+  const code = String(board?.access_code ?? '').trim();
+  if (!board || !board.id || !board.slug || !code) return null;
   const expStr = String(Date.now() + BOARD_TOKEN_TTL_MS);
   const sig = signBoardPayload(board, expStr);
   return `${expStr}.${sig}`;
 }
 
 export function verifyBoardToken(token, board) {
-  if (!token || typeof token !== 'string' || !board || !board.id || !board.slug || !board.access_code) {
+  const code = String(board?.access_code ?? '').trim();
+  if (!token || typeof token !== 'string' || !board || !board.id || !board.slug || !code) {
     return false;
   }
 

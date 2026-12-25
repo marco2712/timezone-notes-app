@@ -910,13 +910,17 @@ export default function AdminPanel({ isDark = false, lang = 'es', locale = 'es-E
                           }`}
                         >
                           <span>
-                            <strong>{board.city_a_name}</strong>{' '}
-                            <span className="font-mono opacity-75">({board.city_a_tz})</span>
+                            <strong>{board.city_a_name || t.pendingLocation}</strong>{' '}
+                            {board.city_a_tz && (
+                              <span className="font-mono opacity-75">({board.city_a_tz})</span>
+                            )}
                           </span>
                           <span className="opacity-40">↔</span>
                           <span>
-                            <strong>{board.city_b_name}</strong>{' '}
-                            <span className="font-mono opacity-75">({board.city_b_tz})</span>
+                            <strong>{board.city_b_name || t.pendingLocation}</strong>{' '}
+                            {board.city_b_tz && (
+                              <span className="font-mono opacity-75">({board.city_b_tz})</span>
+                            )}
                           </span>
                         </div>
 

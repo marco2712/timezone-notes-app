@@ -47,7 +47,7 @@ export default async function handler(req, res) {
     const rawSlug = typeof query.slug === 'string' ? query.slug : '';
     const slug = normalizeSlug(rawSlug);
 
-    if (!slug || slug === 'default') {
+    if (!slug) {
       return sendJson(res, 404, {
         error: 'Espacio no encontrado.',
         notFound: true,
@@ -146,17 +146,14 @@ export default async function handler(req, res) {
         await ensureSchema(sql);
 
         if (targetSlug) {
-          if (targetSlug === 'default') {
-            return sendJson(res, 404, { error: 'Espacio no encontrado.', notFound: true });
-          }
           const rows = await sql`
             SELECT
               id, slug, access_code,
               person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
-              person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
+              person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
+              created_at, updated_at
             FROM boards
             WHERE slug = ${targetSlug}
-              AND slug <> 'default'
             LIMIT 1
           `;
           if (rows.length === 0) {
@@ -165,15 +162,25 @@ export default async function handler(req, res) {
               notFound: true,
             });
           }
-          if (rows[0].access_code !== code) {
+          const storedCode = String(rows[0].access_code ?? '').trim();
+          if (!storedCode || storedCode !== code) {
             return sendJson(res, 401, {
               error: 'Código de 4 dígitos incorrecto.',
             });
           }
+          const recentNotes = await sql`
+            SELECT id, board_id, author_name, content, created_at
+            FROM notes
+            WHERE board_id = ${rows[0].id}
+            ORDER BY created_at DESC, id DESC
+            LIMIT 5
+          `;
           const boardToken = createBoardToken(rows[0]);
           return sendJson(res, 200, {
             slug: rows[0].slug,
             board: toPublicBoard(rows[0]),
+            latestNote: recentNotes[0] || null,
+            recentNotes,
             boardToken,
           });
         }
@@ -182,10 +189,10 @@ export default async function handler(req, res) {
           SELECT
             id, slug, access_code,
             person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
-            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
+            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
+            created_at, updated_at
           FROM boards
-          WHERE access_code = ${code}
-            AND slug <> 'default'
+          WHERE TRIM(COALESCE(access_code, '')) = ${code}
           LIMIT 1
         `;
 
@@ -195,10 +202,20 @@ export default async function handler(req, res) {
           });
         }
 
+        const recentNotes = await sql`
+          SELECT id, board_id, author_name, content, created_at
+          FROM notes
+          WHERE board_id = ${rows[0].id}
+          ORDER BY created_at DESC, id DESC
+          LIMIT 5
+        `;
+
         const boardToken = createBoardToken(rows[0]);
         return sendJson(res, 200, {
           slug: rows[0].slug,
           board: toPublicBoard(rows[0]),
+          latestNote: recentNotes[0] || null,
+          recentNotes,
           boardToken,
         });
       } catch (error) {
@@ -209,19 +226,19 @@ export default async function handler(req, res) {
       }
     }
 
-    // Crear nueva pareja con 2 nombres, 2 ciudades y código de 4 dígitos
+    // Crear nueva pareja con 2 nombres y código de 4 dígitos (ubicación automática por geolocalización)
     if (action === 'create') {
       const personA = typeof body.person_a_name === 'string' ? body.person_a_name.trim() : '';
       const cityA = typeof body.city_a_name === 'string' ? body.city_a_name.trim() : '';
       const tzA = typeof body.city_a_tz === 'string' ? body.city_a_tz.trim() : '';
-      const latA = body.city_a_lat !== undefined ? Number(body.city_a_lat) : 45.0703;
-      const lonA = body.city_a_lon !== undefined ? Number(body.city_a_lon) : 7.6869;
+      const latA = body.city_a_lat !== undefined && body.city_a_lat !== null ? Number(body.city_a_lat) : 0;
+      const lonA = body.city_a_lon !== undefined && body.city_a_lon !== null ? Number(body.city_a_lon) : 0;
 
       const personB = typeof body.person_b_name === 'string' ? body.person_b_name.trim() : '';
       const cityB = typeof body.city_b_name === 'string' ? body.city_b_name.trim() : '';
       const tzB = typeof body.city_b_tz === 'string' ? body.city_b_tz.trim() : '';
-      const latB = body.city_b_lat !== undefined ? Number(body.city_b_lat) : 3.4516;
-      const lonB = body.city_b_lon !== undefined ? Number(body.city_b_lon) : -76.532;
+      const latB = body.city_b_lat !== undefined && body.city_b_lat !== null ? Number(body.city_b_lat) : 0;
+      const lonB = body.city_b_lon !== undefined && body.city_b_lon !== null ? Number(body.city_b_lon) : 0;
 
       const code = typeof body.access_code === 'string' ? body.access_code.trim() : '';
 
@@ -231,11 +248,11 @@ export default async function handler(req, res) {
       if (!personB || personB.length > 60) {
         return sendJson(res, 400, { error: 'Escribe el nombre de la segunda persona (máx. 60 caracteres).' });
       }
-      if (!cityA || !isValidTimeZone(tzA)) {
-        return sendJson(res, 400, { error: 'Selecciona una ciudad válida para la primera persona.' });
+      if (tzA && !isValidTimeZone(tzA)) {
+        return sendJson(res, 400, { error: 'Zona horaria inválida para la primera persona.' });
       }
-      if (!cityB || !isValidTimeZone(tzB)) {
-        return sendJson(res, 400, { error: 'Selecciona una ciudad válida para la segunda persona.' });
+      if (tzB && !isValidTimeZone(tzB)) {
+        return sendJson(res, 400, { error: 'Zona horaria inválida para la segunda persona.' });
       }
       if (!Number.isFinite(latA) || latA < -90 || latA > 90 || !Number.isFinite(lonA) || lonA < -180 || lonA > 180) {
         return sendJson(res, 400, { error: 'Coordenadas inválidas para la primera ciudad.' });
@@ -318,7 +335,7 @@ export default async function handler(req, res) {
         : '';
     const slug = normalizeSlug(rawSlug);
 
-    if (!slug || slug === 'default') {
+    if (!slug) {
       return sendJson(res, 404, {
         error: 'Espacio no encontrado.',
         notFound: true,

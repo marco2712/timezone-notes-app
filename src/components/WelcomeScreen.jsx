@@ -1,9 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Loader2, LogIn } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  Loader2,
+  Lock,
+  LogIn,
+  Share2,
+} from 'lucide-react';
 import AppFooter from './AppFooter.jsx';
-import CitySearch from './CitySearch.jsx';
 import MoonPhaseViewer from './MoonPhaseViewer.jsx';
 import { formatTemplate, getTranslations } from '../utils/i18n.js';
+import { cityNameFromTimeZone, getDeviceTimeZone } from '../utils/location.js';
 import { getLocalIsoDate } from '../utils/time.js';
 
 export function PinCodeInput({
@@ -16,7 +25,14 @@ export function PinCodeInput({
 }) {
   const t = getTranslations(lang);
   const inputsRef = useRef([]);
-  const digits = [0, 1, 2, 3].map((idx) => value[idx] || '');
+  const [slots, setSlots] = useState(() => [0, 1, 2, 3].map((i) => value[i] || ''));
+
+  useEffect(() => {
+    const joined = slots.join('');
+    if (value !== joined) {
+      setSlots([0, 1, 2, 3].map((i) => value[i] || ''));
+    }
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (autoFocus) {
@@ -24,34 +40,61 @@ export function PinCodeInput({
     }
   }, [autoFocus]);
 
-  function setDigitAt(index, char) {
-    const clean = char.replace(/\D/g, '');
+  function commitSlots(nextSlots) {
+    setSlots(nextSlots);
+    onChange(nextSlots.join(''));
+  }
+
+  function setDigitAt(index, rawValue) {
+    const clean = rawValue.replace(/\D/g, '');
     if (!clean) {
-      const next = [...digits];
+      const next = [...slots];
       next[index] = '';
-      onChange(next.join(''));
+      commitSlots(next);
       return;
     }
 
+    if (clean.length >= 4) {
+      const next = [0, 1, 2, 3].map((i) => clean[i] || '');
+      commitSlots(next);
+      inputsRef.current[3]?.focus();
+      return;
+    }
+
+    const prevDigit = slots[index];
+    let digit = clean;
     if (clean.length > 1) {
-      const merged = clean.slice(0, 4);
-      onChange(merged);
-      const focusIdx = Math.min(3, merged.length);
-      inputsRef.current[focusIdx]?.focus();
-      return;
+      if (prevDigit && clean.includes(prevDigit)) {
+        const idx = clean.indexOf(prevDigit);
+        const rest = clean.slice(0, idx) + clean.slice(idx + 1);
+        digit = rest.slice(-1);
+      } else {
+        digit = clean.slice(-1);
+      }
     }
 
-    const next = [...digits];
-    next[index] = clean;
-    onChange(next.join(''));
+    const next = [...slots];
+    next[index] = digit;
+    commitSlots(next);
     if (index < 3) {
       inputsRef.current[index + 1]?.focus();
     }
   }
 
   function handleKeyDown(index, e) {
-    if (e.key === 'Backspace' && !digits[index] && index > 0) {
-      inputsRef.current[index - 1]?.focus();
+    if (e.key === 'Backspace') {
+      if (slots[index]) {
+        e.preventDefault();
+        const next = [...slots];
+        next[index] = '';
+        commitSlots(next);
+      } else if (index > 0) {
+        e.preventDefault();
+        const next = [...slots];
+        next[index - 1] = '';
+        commitSlots(next);
+        inputsRef.current[index - 1]?.focus();
+      }
     } else if (e.key === 'ArrowLeft' && index > 0) {
       inputsRef.current[index - 1]?.focus();
     } else if (e.key === 'ArrowRight' && index < 3) {
@@ -63,14 +106,15 @@ export function PinCodeInput({
     e.preventDefault();
     const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 4);
     if (!pasted) return;
-    onChange(pasted);
-    const focusIdx = Math.min(3, pasted.length);
-    inputsRef.current[focusIdx]?.focus();
+    const next = [0, 1, 2, 3].map((i) => pasted[i] || '');
+    commitSlots(next);
+    const focusIdx = Math.min(3, pasted.length - 1);
+    inputsRef.current[Math.max(0, focusIdx)]?.focus();
   }
 
   return (
     <div className="flex items-center justify-center gap-2.5 sm:gap-3" onPaste={handlePaste}>
-      {digits.map((digit, idx) => (
+      {slots.map((digit, idx) => (
         <input
           key={idx}
           ref={(el) => {
@@ -78,6 +122,7 @@ export function PinCodeInput({
           }}
           type="text"
           inputMode="numeric"
+          autoComplete="one-time-code"
           pattern="[0-9]*"
           maxLength={4}
           disabled={disabled}
@@ -97,31 +142,42 @@ export function PinCodeInput({
   );
 }
 
-export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoard, onNavigate }) {
+export default function WelcomeScreen({
+  isDark = false,
+  lang = 'es',
+  initialMode = 'enter',
+  onEnterBoard,
+  onNavigate,
+}) {
   const t = getTranslations(lang);
 
-  // Por defecto solo se muestra el acceso; el formulario de crear aparece únicamente al pedirlo
-  const [mode, setMode] = useState('enter'); // 'enter' | 'create'
+  // 'enter' (por defecto) | 'create' | 'created' (compartir link con la pareja)
+  const [mode, setMode] = useState(initialMode === 'create' ? 'create' : 'enter');
 
   // Estado para ingresar con código de 4 dígitos
   const [enterCode, setEnterCode] = useState('');
   const [entering, setEntering] = useState(false);
   const [enterError, setEnterError] = useState('');
 
-  // Estado para crear nueva pareja
+  // Estado para crear nueva pareja (solo 2 nombres + PIN; ubicación automática)
   const [personA, setPersonA] = useState('');
-  const [cityA, setCityA] = useState(null);
   const [personB, setPersonB] = useState('');
-  const [cityB, setCityB] = useState(null);
   const [createCode, setCreateCode] = useState('');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
 
-  const localTz =
-    typeof Intl !== 'undefined'
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-      : 'UTC';
+  // Datos de la pareja recién creada para compartir el enlace
+  const [createdSession, setCreatedSession] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const localTz = getDeviceTimeZone();
   const todayIso = getLocalIsoDate(new Date(), localTz);
+
+  useEffect(() => {
+    if (initialMode === 'create' || initialMode === 'enter') {
+      setMode(initialMode);
+    }
+  }, [initialMode]);
 
   function switchMode(nextMode) {
     setMode(nextMode);
@@ -161,7 +217,10 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
       if (!response.ok || !data.slug) {
         throw new Error(t.errVerifyCode);
       }
-      onEnterBoard(data.slug, data.boardToken);
+      onEnterBoard(data.slug, data.boardToken, {
+        board: data.board || null,
+        latestNote: data.latestNote ?? null,
+      });
     } catch (err) {
       setEnterError(err.message || t.errVerifyCode);
     } finally {
@@ -180,10 +239,6 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
       setCreateError(t.errEnterTwoNames);
       return;
     }
-    if (!cityA || !cityB) {
-      setCreateError(t.errSelectTwoCities);
-      return;
-    }
     if (!/^\d{4}$/.test(createCode)) {
       setCreateError(t.errCreatePin4);
       return;
@@ -193,21 +248,24 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
     setCreateError('');
 
     try {
+      const tzA = getDeviceTimeZone();
+      const fallbackCityA = cityNameFromTimeZone(tzA);
+
       const response = await fetch('/api/board', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'create',
           person_a_name: cleanA,
-          city_a_name: cityA.city_name,
-          city_a_tz: cityA.city_tz,
-          city_a_lat: cityA.city_lat,
-          city_a_lon: cityA.city_lon,
+          city_a_name: fallbackCityA,
+          city_a_tz: tzA,
+          city_a_lat: 0,
+          city_a_lon: 0,
           person_b_name: cleanB,
-          city_b_name: cityB.city_name,
-          city_b_tz: cityB.city_tz,
-          city_b_lat: cityB.city_lat,
-          city_b_lon: cityB.city_lon,
+          city_b_name: '',
+          city_b_tz: '',
+          city_b_lat: 0,
+          city_b_lon: 0,
           access_code: createCode,
         }),
       });
@@ -222,12 +280,72 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
       if (!response.ok || !data.slug) {
         throw new Error(t.errCreateCouple);
       }
-      onEnterBoard(data.slug, data.boardToken);
+
+      setCreatedSession({
+        slug: data.slug,
+        boardToken: data.boardToken,
+        board: data.board || null,
+        code: createCode,
+        partnerName: cleanB,
+      });
+      setMode('created');
     } catch (err) {
       setCreateError(err.message || t.errCreateCouple);
     } finally {
       setCreating(false);
     }
+  }
+
+  async function handleShareCreatedLink() {
+    if (!createdSession) return;
+    const shareUrl = `${window.location.origin}/${createdSession.slug}`;
+    const shareText = formatTemplate(t.shareMessageText, {
+      appName: t.appName,
+      code: createdSession.code,
+      url: shareUrl,
+    });
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: t.appName,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      window.prompt(t.copyPrompt, shareUrl);
+    }
+  }
+
+  async function handleCopyCreatedLink() {
+    if (!createdSession) return;
+    const shareUrl = `${window.location.origin}/${createdSession.slug}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      window.prompt(t.copyPrompt, shareUrl);
+    }
+  }
+
+  function handleEnterCreatedSpace() {
+    if (!createdSession) return;
+    onEnterBoard(createdSession.slug, createdSession.boardToken, {
+      board: createdSession.board,
+      latestNote: null,
+      chosenSide: 'a',
+    });
   }
 
   const cardClass = isDark
@@ -242,25 +360,25 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
     ? 'bg-[#E8ECF8] text-[#111728] hover:bg-white'
     : 'bg-[#1F1E1C] text-white hover:bg-[#35332F]';
 
+  const subtleBtnClass = isDark
+    ? 'border-[#273352] bg-[#1B243B] text-[#DCE2F2] hover:bg-[#232F4D]'
+    : 'border-[#E7E5E0] bg-[#FAF9F6] text-[#4A4742] hover:bg-[#F1EFE9]';
+
   return (
     <div
       className={`min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
         isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
       }`}
     >
-      <div
-        className={`w-full space-y-6 transition-all duration-300 ${
-          mode === 'create' ? 'max-w-2xl' : 'max-w-md'
-        }`}
-      >
-        {/* Luna grande centrada en la pantalla de bienvenida */}
+      <div className="w-full max-w-md space-y-6">
+        {/* Luna grande centrada */}
         <header className="flex flex-col items-center justify-center">
           <MoonPhaseViewer date={todayIso} isDark={isDark} size="large" lang={lang} />
         </header>
 
         {/* Tarjeta principal */}
         <main className={`rounded-2xl border shadow-sm transition-colors duration-500 ${cardClass}`}>
-          {/* VISTA POR DEFECTO: INGRESAR */}
+          {/* VISTA 1 (POR DEFECTO): INGRESAR */}
           {mode === 'enter' && (
             <form onSubmit={handleEnterSubmit} className="p-6 sm:p-8 space-y-6 text-center">
               <div className="space-y-1.5">
@@ -281,9 +399,7 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
                 disabled={entering}
               />
 
-              {enterError && (
-                <p className="text-xs text-red-500">{enterError}</p>
-              )}
+              {enterError && <p className="text-xs text-red-500">{enterError}</p>}
 
               <div className="space-y-4">
                 <button
@@ -305,7 +421,9 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
                     type="button"
                     onClick={() => switchMode('create')}
                     className={`font-medium underline underline-offset-2 transition-colors ${
-                      isDark ? 'text-[#DCE2F2] hover:text-white' : 'text-[#1F1E1C] hover:text-[#4A4742]'
+                      isDark
+                        ? 'text-[#DCE2F2] hover:text-white'
+                        : 'text-[#1F1E1C] hover:text-[#4A4742]'
                     }`}
                   >
                     {t.createCoupleLink}
@@ -315,10 +433,10 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
             </form>
           )}
 
-          {/* VISTA SECUNDARIA: FORMULARIO DE CREAR PAREJA */}
+          {/* VISTA 2: CREAR PAREJA (SOLO 2 NOMBRES + PIN DE 4 DÍGITOS) */}
           {mode === 'create' && (
-            <form onSubmit={handleCreateSubmit} className="p-5 sm:p-7 space-y-6">
-              <div className="flex items-center justify-between gap-2">
+            <form onSubmit={handleCreateSubmit} className="p-6 sm:p-7 space-y-5">
+              <div>
                 <button
                   type="button"
                   onClick={() => switchMode('enter')}
@@ -340,63 +458,35 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Persona 1 */}
-                <div
-                  className={`rounded-xl border p-4 space-y-3 ${
-                    isDark ? 'border-[#232D47] bg-[#111728]/55' : 'border-[#EFECE6] bg-[#FAF9F6]/70'
-                  }`}
-                >
-                  <span
-                    className={`block text-[11px] font-semibold uppercase tracking-[0.12em] ${
-                      isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
+              <div className="space-y-3.5">
+                <div>
+                  <label
+                    className={`block text-xs font-medium mb-1.5 ${
+                      isDark ? 'text-[#B5C0DC]' : 'text-[#5C5852]'
                     }`}
                   >
-                    {t.person1}
-                  </span>
-
+                    {t.yourNameLabel}
+                  </label>
                   <input
                     type="text"
                     required
                     maxLength={60}
+                    autoFocus
                     value={personA}
                     onChange={(e) => setPersonA(e.target.value)}
                     placeholder={t.namePlaceholder1}
                     className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none transition-colors ${inputClass}`}
                   />
-
-                  <div className="pt-0.5">
-                    <span className={`block text-[11px] mb-1 ${isDark ? 'text-[#7F8CAE]' : 'text-[#8C877E]'}`}>
-                      {t.cityLabel}
-                    </span>
-                    <CitySearch
-                      cityName={cityA ? cityA.city_name : t.chooseCity}
-                      isDark={isDark}
-                      lang={lang}
-                      onSelect={(selected) => setCityA(selected)}
-                    />
-                    {cityA?.city_tz && (
-                      <p className={`mt-1 text-[11px] font-mono ${isDark ? 'text-[#7F8CAE]' : 'text-[#9C978E]'}`}>
-                        {cityA.city_tz}
-                      </p>
-                    )}
-                  </div>
                 </div>
 
-                {/* Persona 2 */}
-                <div
-                  className={`rounded-xl border p-4 space-y-3 ${
-                    isDark ? 'border-[#232D47] bg-[#111728]/55' : 'border-[#EFECE6] bg-[#FAF9F6]/70'
-                  }`}
-                >
-                  <span
-                    className={`block text-[11px] font-semibold uppercase tracking-[0.12em] ${
-                      isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
+                <div>
+                  <label
+                    className={`block text-xs font-medium mb-1.5 ${
+                      isDark ? 'text-[#B5C0DC]' : 'text-[#5C5852]'
                     }`}
                   >
-                    {t.person2}
-                  </span>
-
+                    {t.partnerNameLabel}
+                  </label>
                   <input
                     type="text"
                     required
@@ -406,24 +496,6 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
                     placeholder={t.namePlaceholder2}
                     className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none transition-colors ${inputClass}`}
                   />
-
-                  <div className="pt-0.5">
-                    <span className={`block text-[11px] mb-1 ${isDark ? 'text-[#7F8CAE]' : 'text-[#8C877E]'}`}>
-                      {t.cityLabel}
-                    </span>
-                    <CitySearch
-                      cityName={cityB ? cityB.city_name : t.chooseCity}
-                      isDark={isDark}
-                      lang={lang}
-                      align="right"
-                      onSelect={(selected) => setCityB(selected)}
-                    />
-                    {cityB?.city_tz && (
-                      <p className={`mt-1 text-[11px] font-mono ${isDark ? 'text-[#7F8CAE]' : 'text-[#9C978E]'}`}>
-                        {cityB.city_tz}
-                      </p>
-                    )}
-                  </div>
                 </div>
               </div>
 
@@ -467,6 +539,102 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
                 <span>{t.createCoupleButton}</span>
               </button>
             </form>
+          )}
+
+          {/* VISTA 3: COMPARTIR ENLACE CON LA PAREJA RECIÉN CREADA */}
+          {mode === 'created' && createdSession && (
+            <div className="p-6 sm:p-8 space-y-6 text-center">
+              <div className="space-y-1.5">
+                <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
+                  {t.coupleCreatedTitle}
+                </h2>
+                <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
+                  {formatTemplate(t.coupleCreatedSubtitle, {
+                    partner: createdSession.partnerName,
+                  })}
+                </p>
+              </div>
+
+              {/* Enlace + código */}
+              <div
+                className={`rounded-xl border p-4 space-y-2.5 ${
+                  isDark
+                    ? 'border-[#232D47] bg-[#111728]/75'
+                    : 'border-[#EFECE6] bg-[#FAF9F6]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`text-xs font-mono truncate ${
+                      isDark ? 'text-[#C6D2F0]' : 'text-[#4A4742]'
+                    }`}
+                  >
+                    {typeof window !== 'undefined'
+                      ? `${window.location.origin}/${createdSession.slug}`
+                      : `/${createdSession.slug}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyCreatedLink}
+                    className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${subtleBtnClass}`}
+                  >
+                    {copiedLink ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-500" />
+                        <span>{t.copied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>{t.copyLink}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-center">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-mono font-semibold border ${
+                      isDark
+                        ? 'border-indigo-400/25 bg-indigo-400/10 text-indigo-200'
+                        : 'border-[#E5DEC9] bg-[#FAF6EC] text-[#6E5C38]'
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>{createdSession.code}</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleShareCreatedLink}
+                  className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm transition-colors ${primaryBtnClass}`}
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>{t.linkCopied}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-4 h-4" />
+                      <span>{t.shareLinkButton}</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleEnterCreatedSpace}
+                  className={`w-full inline-flex items-center justify-center gap-2 rounded-xl border px-5 py-2.5 text-sm font-medium transition-colors ${subtleBtnClass}`}
+                >
+                  <span>{t.enterOurSpace}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           )}
         </main>
 

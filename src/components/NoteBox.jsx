@@ -64,6 +64,7 @@ function detectSideByTimeZone(cityATz, cityBTz, now = new Date()) {
 
 export default function NoteBox({
   boardSlug,
+  currentSide = null,
   latestNote,
   now,
   personAName = '',
@@ -102,6 +103,7 @@ export default function NoteBox({
   }, [step]);
 
   function resolveKnownSide() {
+    if (currentSide === 'a' || currentSide === 'b') return currentSide;
     const saved = getSavedSide(boardSlug);
     if (saved) return saved;
     const detected = detectSideByTimeZone(cityATz, cityBTz, now);

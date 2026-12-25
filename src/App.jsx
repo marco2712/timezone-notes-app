@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2, LogIn } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Loader2, LogIn, Share2, User } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
 import AppFooter from './components/AppFooter.jsx';
 import CityPanel from './components/CityPanel.jsx';
@@ -8,8 +8,9 @@ import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
 import NoteBox from './components/NoteBox.jsx';
 import PrivacyPolicy from './components/PrivacyPolicy.jsx';
 import WelcomeScreen, { PinCodeInput } from './components/WelcomeScreen.jsx';
-import { detectUserLanguage, getTranslations } from './utils/i18n.js';
-import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
+import { detectUserLanguage, formatTemplate, getTranslations } from './utils/i18n.js';
+import { detectCurrentLocation, distanceKm, getDeviceTimeZone } from './utils/location.js';
+import { formatTimeDifference, getLocalIsoDate, isValidTimeZone } from './utils/time.js';
 
 const POLL_INTERVAL_MS = 15000;
 const REMEMBERED_BOARD_KEY = 'bajo_luna_board_slug';
@@ -25,42 +26,120 @@ const RESERVED_PATHS = new Set([
   'privacidad',
 ]);
 
+// Respaldo en memoria para navegadores privados / webviews donde localStorage puede estar bloqueado
+const memoryBoardTokens = new Map();
+const memoryBoardSides = new Map();
+
+function normalizeClientSlug(raw = '') {
+  return String(raw)
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
 function getBoardTokenKey(slug) {
-  return `bajo_luna_board_token_${slug}`;
+  return `bajo_luna_board_token_${normalizeClientSlug(slug)}`;
 }
 
 function getBoardToken(slug) {
-  if (typeof window === 'undefined' || !slug) return '';
+  const norm = normalizeClientSlug(slug);
+  if (!norm) return '';
+  if (memoryBoardTokens.has(norm)) {
+    return memoryBoardTokens.get(norm) || '';
+  }
+  if (typeof window === 'undefined') return '';
   try {
-    return (window.localStorage.getItem(getBoardTokenKey(slug)) || '').trim();
+    const stored = (window.localStorage.getItem(getBoardTokenKey(norm)) || '').trim();
+    if (stored) {
+      memoryBoardTokens.set(norm, stored);
+    }
+    return stored;
   } catch {
     return '';
   }
 }
 
 function saveBoardToken(slug, token) {
-  if (typeof window === 'undefined' || !slug || !token) return;
+  const norm = normalizeClientSlug(slug);
+  if (!norm || !token) return;
+  memoryBoardTokens.set(norm, token);
+  if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(getBoardTokenKey(slug), token);
+    window.localStorage.setItem(getBoardTokenKey(norm), token);
   } catch {
-    // Ignorar si el navegador bloquea localStorage
+    // Ignorar si el navegador bloquea localStorage (queda guardado en memoria)
   }
 }
 
 function clearBoardToken(slug) {
-  if (typeof window === 'undefined' || !slug) return;
+  const norm = normalizeClientSlug(slug);
+  if (!norm) return;
+  memoryBoardTokens.delete(norm);
+  if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(getBoardTokenKey(slug));
+    window.localStorage.removeItem(getBoardTokenKey(norm));
   } catch {
     // Ignorar si el navegador bloquea localStorage
   }
 }
 
-function getBoardAuthHeaders(slug) {
+function getBoardSideKey(slug) {
+  return `bajo_luna_side_${normalizeClientSlug(slug)}`;
+}
+
+function getSavedBoardSide(slug) {
+  const norm = normalizeClientSlug(slug);
+  if (!norm) return null;
+  if (memoryBoardSides.has(norm)) {
+    return memoryBoardSides.get(norm) || null;
+  }
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.localStorage.getItem(getBoardSideKey(norm));
+    if (val === 'a' || val === 'b') {
+      memoryBoardSides.set(norm, val);
+      return val;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveBoardSide(slug, side) {
+  const norm = normalizeClientSlug(slug);
+  if (!norm || (side !== 'a' && side !== 'b')) return;
+  memoryBoardSides.set(norm, side);
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(getBoardSideKey(norm), side);
+  } catch {
+    // Ignorar si localStorage está bloqueado
+  }
+}
+
+function clearBoardSide(slug) {
+  const norm = normalizeClientSlug(slug);
+  if (!norm) return;
+  memoryBoardSides.delete(norm);
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(getBoardSideKey(norm));
+  } catch {
+    // Ignorar si localStorage está bloqueado
+  }
+}
+
+function getBoardAuthHeaders(slug, tokenOverride = '') {
   const headers = {};
-  const boardToken = getBoardToken(slug);
+  const boardToken = tokenOverride || getBoardToken(slug);
   if (boardToken) {
     headers['x-board-token'] = boardToken;
+    headers.Authorization = `Bearer ${boardToken}`;
     return headers;
   }
   if (typeof window !== 'undefined') {
@@ -88,9 +167,10 @@ function getRememberedBoardSlug() {
 }
 
 function saveRememberedBoardSlug(slug) {
-  if (typeof window === 'undefined' || !slug || RESERVED_PATHS.has(slug)) return;
+  const norm = normalizeClientSlug(slug);
+  if (typeof window === 'undefined' || !norm || RESERVED_PATHS.has(norm)) return;
   try {
-    window.localStorage.setItem(REMEMBERED_BOARD_KEY, slug);
+    window.localStorage.setItem(REMEMBERED_BOARD_KEY, norm);
   } catch {
     // Ignorar si el navegador bloquea localStorage
   }
@@ -123,16 +203,36 @@ function parseRoute(pathname = '/') {
   }
   const segments = clean.split('/').filter(Boolean);
   if (segments[0] === 'b' && segments[1]) {
-    return { view: 'board', slug: decodeURIComponent(segments[1]) };
+    return { view: 'board', slug: normalizeClientSlug(decodeURIComponent(segments[1])) };
   }
-  return { view: 'board', slug: decodeURIComponent(segments[0]) };
+  return { view: 'board', slug: normalizeClientSlug(decodeURIComponent(segments[0])) };
 }
 
-function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard }) {
+function CoupleBoard({
+  boardSlug,
+  initialPrefill = null,
+  isDark,
+  lang,
+  locale,
+  onNavigate,
+  onCreateNewCouple,
+  onLeaveBoard,
+}) {
   const t = getTranslations(lang);
-  const [config, setConfig] = useState(null);
-  const [latestNote, setLatestNote] = useState(null);
-  const [initialLoading, setInitialLoading] = useState(true);
+  const hasInitialBoard = Boolean(
+    initialPrefill?.board && normalizeClientSlug(initialPrefill.board.slug) === boardSlug
+  );
+  const [config, setConfig] = useState(() => (hasInitialBoard ? initialPrefill.board : null));
+  const [latestNote, setLatestNote] = useState(() =>
+    hasInitialBoard ? initialPrefill.latestNote ?? null : null
+  );
+  const [mySide, setMySide] = useState(() => {
+    if (initialPrefill?.chosenSide === 'a' || initialPrefill?.chosenSide === 'b') {
+      return initialPrefill.chosenSide;
+    }
+    return getSavedBoardSide(boardSlug);
+  });
+  const [initialLoading, setInitialLoading] = useState(() => !hasInitialBoard);
   const [notFound, setNotFound] = useState(false);
   const [requiresAuth, setRequiresAuth] = useState(false);
   const [unlockCode, setUnlockCode] = useState('');
@@ -142,6 +242,12 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
   const [savingSide, setSavingSide] = useState(null);
   const [sendingNote, setSendingNote] = useState(false);
   const [statusNotice, setStatusNotice] = useState('');
+  const [locating, setLocating] = useState(false);
+  const [locationDenied, setLocationDenied] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  const fetchSeqRef = useRef(0);
+  const geoSyncedRef = useRef('');
 
   // Reloj en vivo cada segundo
   useEffect(() => {
@@ -152,78 +258,103 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
   }, []);
 
   // Obtener tablero y notas desde /api/board?slug=... (requiere token válido del código)
-  const fetchBoard = useCallback(async () => {
-    try {
-      const url = `/api/board?slug=${encodeURIComponent(boardSlug)}`;
-      const response = await fetch(url, {
-        cache: 'no-store',
-        headers: getBoardAuthHeaders(boardSlug),
-      });
-      const contentType = response.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        throw new Error(t.errBoardApiOffline);
-      }
-      const data = await response.json();
-      if (response.status === 404 || data.notFound) {
-        if (getRememberedBoardSlug() === boardSlug) {
-          clearRememberedBoardSlug();
+  const fetchBoard = useCallback(
+    async (tokenOverride = '') => {
+      const seq = ++fetchSeqRef.current;
+      try {
+        const url = `/api/board?slug=${encodeURIComponent(boardSlug)}`;
+        const response = await fetch(url, {
+          cache: 'no-store',
+          headers: getBoardAuthHeaders(boardSlug, tokenOverride),
+        });
+        if (seq !== fetchSeqRef.current) return;
+
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          throw new Error(t.errBoardApiOffline);
         }
-        clearBoardToken(boardSlug);
-        setRequiresAuth(false);
-        setNotFound(true);
-        setStatusNotice('');
-        return;
-      }
-      if (response.status === 401 || data.requiresAuth) {
-        clearBoardToken(boardSlug);
-        setConfig(null);
-        setLatestNote(null);
+        const data = await response.json();
+        if (seq !== fetchSeqRef.current) return;
+
+        if (response.status === 404 || data.notFound) {
+          if (getRememberedBoardSlug() === boardSlug) {
+            clearRememberedBoardSlug();
+          }
+          clearBoardToken(boardSlug);
+          clearBoardSide(boardSlug);
+          setRequiresAuth(false);
+          setNotFound(true);
+          setStatusNotice('');
+          return;
+        }
+        if (response.status === 401 || data.requiresAuth) {
+          clearBoardToken(boardSlug);
+          setConfig(null);
+          setLatestNote(null);
+          setNotFound(false);
+          setRequiresAuth(true);
+          setStatusNotice('');
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(data.error || t.errOffline);
+        }
         setNotFound(false);
-        setRequiresAuth(true);
+        setRequiresAuth(false);
+        if (data.config) {
+          setConfig(data.config);
+          if (data.config.slug && getBoardToken(data.config.slug)) {
+            saveRememberedBoardSlug(data.config.slug);
+          }
+        }
+        setLatestNote(data.latestNote ?? null);
         setStatusNotice('');
-        return;
-      }
-      if (!response.ok) {
-        throw new Error(data.error || t.errOffline);
-      }
-      setNotFound(false);
-      setRequiresAuth(false);
-      if (data.config) {
-        setConfig(data.config);
-        if (data.config.slug && getBoardToken(data.config.slug)) {
-          saveRememberedBoardSlug(data.config.slug);
+      } catch (err) {
+        if (seq === fetchSeqRef.current) {
+          setStatusNotice(err.message || t.errOffline);
+        }
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          setInitialLoading(false);
         }
       }
-      setLatestNote(data.latestNote ?? null);
-      setStatusNotice('');
-    } catch (err) {
-      setStatusNotice(err.message || t.errOffline);
-    } finally {
-      setInitialLoading(false);
-    }
-  }, [boardSlug, t.errBoardApiOffline, t.errOffline]);
+    },
+    [boardSlug, t.errBoardApiOffline, t.errOffline]
+  );
 
   // Reiniciar estado al cambiar de tablero (slug)
   useEffect(() => {
-    setConfig(null);
-    setInitialLoading(true);
+    const matchesPrefill = Boolean(
+      initialPrefill?.board && normalizeClientSlug(initialPrefill.board.slug) === boardSlug
+    );
+    const nextSide =
+      matchesPrefill && (initialPrefill.chosenSide === 'a' || initialPrefill.chosenSide === 'b')
+        ? initialPrefill.chosenSide
+        : getSavedBoardSide(boardSlug);
+
+    setConfig(matchesPrefill ? initialPrefill.board : null);
+    setLatestNote(matchesPrefill ? initialPrefill.latestNote ?? null : null);
+    setMySide(nextSide);
+    setInitialLoading(!matchesPrefill);
     setNotFound(false);
     setRequiresAuth(false);
     setUnlockCode('');
     setUnlockError('');
-    setLatestNote(null);
     setStatusNotice('');
-  }, [boardSlug]);
+    setLocationDenied(false);
+    geoSyncedRef.current = '';
+  }, [boardSlug]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Carga inicial, polling cada 15s (solo si está autenticado) y refresco al recuperar foco
+  // Carga inicial
   useEffect(() => {
     fetchBoard();
   }, [fetchBoard]);
 
+  // Polling cada 15s (solo si ya está desbloqueado y dentro del tablero)
   useEffect(() => {
-    if (requiresAuth || notFound) return;
+    if (requiresAuth || notFound || !mySide) return;
 
-    const pollTimer = setInterval(fetchBoard, POLL_INTERVAL_MS);
+    const pollTimer = setInterval(() => fetchBoard(), POLL_INTERVAL_MS);
 
     function handleFocus() {
       fetchBoard();
@@ -242,7 +373,105 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [fetchBoard, requiresAuth, notFound]);
+  }, [fetchBoard, requiresAuth, notFound, mySide]);
+
+  const updateBoard = useCallback(
+    async (side, payload) => {
+      setSavingSide(side);
+      setConfig((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...(payload.city_name ? { [`city_${side}_name`]: payload.city_name } : {}),
+              ...(payload.city_tz ? { [`city_${side}_tz`]: payload.city_tz } : {}),
+              ...(payload.city_lat !== undefined ? { [`city_${side}_lat`]: payload.city_lat } : {}),
+              ...(payload.city_lon !== undefined ? { [`city_${side}_lon`]: payload.city_lon } : {}),
+              ...(payload.person_name ? { [`person_${side}_name`]: payload.person_name } : {}),
+            }
+          : prev
+      );
+
+      try {
+        const response = await fetch('/api/board', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getBoardAuthHeaders(boardSlug),
+          },
+          body: JSON.stringify({ slug: boardSlug, side, ...payload }),
+        });
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          throw new Error(t.errLocalOnly);
+        }
+        const data = await response.json();
+        if (response.status === 401 || data.requiresAuth) {
+          clearBoardToken(boardSlug);
+          setRequiresAuth(true);
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(data.error || t.errSaveBoard);
+        }
+        if (data.config) {
+          setConfig(data.config);
+        }
+        setStatusNotice('');
+      } catch (err) {
+        setStatusNotice(err.message || t.errSaveBoard);
+      } finally {
+        setSavingSide(null);
+      }
+    },
+    [boardSlug, t.errLocalOnly, t.errSaveBoard]
+  );
+
+  // Sincroniza automáticamente la geolocalización de la persona actual
+  const syncMyLocation = useCallback(
+    async (sideToSync, { force = false } = {}) => {
+      if (!sideToSync || (sideToSync !== 'a' && sideToSync !== 'b')) return;
+      setLocating(true);
+      try {
+        const loc = await detectCurrentLocation(lang);
+        setLocationDenied(Boolean(loc.permissionDenied));
+
+        const currentName = config?.[`city_${sideToSync}_name`] || '';
+        const currentTz = config?.[`city_${sideToSync}_tz`] || '';
+        const currentLat = Number(config?.[`city_${sideToSync}_lat`] ?? 0);
+        const currentLon = Number(config?.[`city_${sideToSync}_lon`] ?? 0);
+
+        const missingCurrent = !currentName || !isValidTimeZone(currentTz);
+        const hasGpsCoords = loc.source === 'gps';
+        const hadNoCoords = currentLat === 0 && currentLon === 0;
+        const movedFar =
+          hasGpsCoords &&
+          (hadNoCoords || distanceKm(currentLat, currentLon, loc.city_lat, loc.city_lon) > 15);
+        const tzChanged = loc.city_tz && loc.city_tz !== currentTz;
+        const cityChanged = hasGpsCoords && loc.city_name && loc.city_name !== currentName;
+
+        if (force || missingCurrent || movedFar || tzChanged || cityChanged) {
+          await updateBoard(sideToSync, {
+            city_name: loc.city_name,
+            city_tz: loc.city_tz,
+            city_lat: loc.city_lat,
+            city_lon: loc.city_lon,
+          });
+        }
+      } finally {
+        setLocating(false);
+      }
+    },
+    [config, lang, updateBoard]
+  );
+
+  // Al entrar con una persona definida, sincronizar automáticamente su ubicación por geolocalización
+  useEffect(() => {
+    if (!config || !mySide || requiresAuth || notFound) return;
+    const syncKey = `${boardSlug}:${mySide}`;
+    if (geoSyncedRef.current === syncKey) return;
+    geoSyncedRef.current = syncKey;
+    syncMyLocation(mySide);
+  }, [boardSlug, config, mySide, requiresAuth, notFound, syncMyLocation]);
 
   async function handleUnlockSubmit(e) {
     e.preventDefault();
@@ -285,8 +514,15 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
       saveRememberedBoardSlug(boardSlug);
       setUnlockCode('');
       setRequiresAuth(false);
-      setInitialLoading(true);
-      await fetchBoard();
+      if (data.board) {
+        fetchSeqRef.current += 1;
+        setConfig(data.board);
+        setLatestNote(data.latestNote ?? null);
+        setInitialLoading(false);
+      } else {
+        setInitialLoading(true);
+        await fetchBoard(data.boardToken);
+      }
     } catch (err) {
       setUnlockError(err.message || t.errVerifyCode);
     } finally {
@@ -294,47 +530,39 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     }
   }
 
-  async function updateBoard(side, payload) {
-    setSavingSide(side);
-    setConfig((prev) => ({
-      ...prev,
-      ...(payload.city_name ? { [`city_${side}_name`]: payload.city_name } : {}),
-      ...(payload.city_tz ? { [`city_${side}_tz`]: payload.city_tz } : {}),
-      ...(payload.city_lat !== undefined ? { [`city_${side}_lat`]: payload.city_lat } : {}),
-      ...(payload.city_lon !== undefined ? { [`city_${side}_lon`]: payload.city_lon } : {}),
-      ...(payload.person_name ? { [`person_${side}_name`]: payload.person_name } : {}),
-    }));
+  function handleChooseIdentity(side) {
+    saveBoardSide(boardSlug, side);
+    setMySide(side);
+    geoSyncedRef.current = `${boardSlug}:${side}`;
+    syncMyLocation(side, { force: true });
+  }
+
+  async function handleShareBoardLink() {
+    const shareUrl = `${window.location.origin}/${boardSlug}`;
+    const shareText = formatTemplate(t.shareMessageSimple, {
+      appName: t.appName,
+      url: shareUrl,
+    });
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: t.appName,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
 
     try {
-      const response = await fetch('/api/board', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getBoardAuthHeaders(boardSlug),
-        },
-        body: JSON.stringify({ slug: boardSlug, side, ...payload }),
-      });
-      const contentType = response.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        throw new Error(t.errLocalOnly);
-      }
-      const data = await response.json();
-      if (response.status === 401 || data.requiresAuth) {
-        clearBoardToken(boardSlug);
-        setRequiresAuth(true);
-        return;
-      }
-      if (!response.ok) {
-        throw new Error(data.error || t.errSaveBoard);
-      }
-      if (data.config) {
-        setConfig(data.config);
-      }
-      setStatusNotice('');
-    } catch (err) {
-      setStatusNotice(err.message || t.errSaveBoard);
-    } finally {
-      setSavingSide(null);
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2000);
+    } catch {
+      window.prompt(t.copyPrompt, shareUrl);
     }
   }
 
@@ -367,6 +595,10 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     }
   }
 
+  const localTz = getDeviceTimeZone();
+  const todayLocalIso = getLocalIsoDate(now, localTz);
+
+  // Estado de carga inicial
   if (initialLoading) {
     return (
       <div
@@ -382,13 +614,8 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     );
   }
 
+  // Pantalla 1 de link compartido: preguntar si tiene el PIN de acceso (o crear pareja si no tiene cuenta)
   if (requiresAuth) {
-    const localTz =
-      typeof Intl !== 'undefined'
-        ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-        : 'UTC';
-    const todayIso = getLocalIsoDate(now, localTz);
-
     return (
       <div
         className={`min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
@@ -397,7 +624,7 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
       >
         <div className="w-full max-w-md space-y-6">
           <header className="flex flex-col items-center justify-center">
-            <MoonPhaseViewer date={todayIso} isDark={isDark} size="large" lang={lang} />
+            <MoonPhaseViewer date={todayLocalIso} isDark={isDark} size="large" lang={lang} />
           </header>
 
           <form
@@ -414,6 +641,9 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
               </h2>
               <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
                 {t.unlockSubtitle}
+              </p>
+              <p className={`text-[11px] font-mono ${isDark ? 'text-[#6E7A9C]' : 'text-[#A39E95]'}`}>
+                /{boardSlug}
               </p>
             </div>
 
@@ -446,15 +676,20 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
                 <span>{t.enterButton}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={onLeaveBoard}
-                className={`text-xs transition-colors ${
-                  isDark ? 'text-[#8C98B8] hover:text-white' : 'text-[#73706A] hover:text-[#1F1E1C]'
-                }`}
-              >
-                {t.goHome}
-              </button>
+              <p className={`text-xs ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
+                {t.noAccountPrompt}{' '}
+                <button
+                  type="button"
+                  onClick={onCreateNewCouple}
+                  className={`font-medium underline underline-offset-2 transition-colors ${
+                    isDark
+                      ? 'text-[#DCE2F2] hover:text-white'
+                      : 'text-[#1F1E1C] hover:text-[#4A4742]'
+                  }`}
+                >
+                  {t.createCoupleLink}
+                </button>
+              </p>
             </div>
           </form>
 
@@ -464,6 +699,7 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     );
   }
 
+  // Espacio no encontrado (404)
   if (notFound || !config) {
     return (
       <div
@@ -505,10 +741,102 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     );
   }
 
-  const timeDiffLabel = formatTimeDifference(now, config.city_a_tz, config.city_b_tz);
-  const moonDate = getLocalIsoDate(now, config.city_a_tz);
-  const moonLat = config.city_a_lat;
-  const moonLon = config.city_a_lon;
+  // Pantalla 2 tras validar PIN: preguntar qué persona es (solo si no está guardado en caché)
+  if (!mySide) {
+    return (
+      <div
+        className={`min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
+          isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+        }`}
+      >
+        <div className="w-full max-w-md space-y-6">
+          <header className="flex flex-col items-center justify-center">
+            <MoonPhaseViewer date={todayLocalIso} isDark={isDark} size="large" lang={lang} />
+          </header>
+
+          <div
+            className={`rounded-2xl border p-6 sm:p-8 shadow-sm space-y-6 text-center transition-colors duration-500 ${
+              isDark
+                ? 'border-[#232D47] bg-[#151C2E] shadow-black/25'
+                : 'border-[#E7E5E0] bg-white shadow-black/[0.02]'
+            }`}
+          >
+            <div className="space-y-1.5">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
+                {t.whoAreYouTitle}
+              </h2>
+              <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
+                {t.whoAreYouSubtitle}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { side: 'a', name: config.person_a_name },
+                { side: 'b', name: config.person_b_name },
+              ].map((person) => (
+                <button
+                  key={person.side}
+                  type="button"
+                  onClick={() => handleChooseIdentity(person.side)}
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl border px-5 py-3.5 text-sm font-semibold transition-colors ${
+                    isDark
+                      ? 'border-[#2E3C61] bg-[#1B243B] text-[#F4F3EE] hover:bg-[#E8ECF8] hover:text-[#111728]'
+                      : 'border-[#E7E5E0] bg-[#FAF9F6] text-[#1F1E1C] hover:bg-[#1F1E1C] hover:text-white'
+                  }`}
+                >
+                  <User className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{person.name}</span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={onLeaveBoard}
+              className={`text-xs transition-colors ${
+                isDark ? 'text-[#8C98B8] hover:text-white' : 'text-[#73706A] hover:text-[#1F1E1C]'
+              }`}
+            >
+              {t.switchCouple}
+            </button>
+          </div>
+
+          <AppFooter isDark={isDark} lang={lang} onNavigate={onNavigate} />
+        </div>
+      </div>
+    );
+  }
+
+  // Ordenar los paneles para que la persona autenticada aparezca SIEMPRE arriba (o a la izquierda en escritorio)
+  const firstSide = mySide === 'b' ? 'b' : 'a';
+  const secondSide = firstSide === 'a' ? 'b' : 'a';
+
+  const firstPerson = {
+    side: firstSide,
+    name: config[`person_${firstSide}_name`],
+    city: config[`city_${firstSide}_name`],
+    tz: config[`city_${firstSide}_tz`],
+    lat: config[`city_${firstSide}_lat`],
+    lon: config[`city_${firstSide}_lon`],
+  };
+
+  const secondPerson = {
+    side: secondSide,
+    name: config[`person_${secondSide}_name`],
+    city: config[`city_${secondSide}_name`],
+    tz: config[`city_${secondSide}_tz`],
+  };
+
+  const bothHaveTz = isValidTimeZone(firstPerson.tz) && isValidTimeZone(secondPerson.tz);
+  const timeDiffLabel = bothHaveTz
+    ? formatTimeDifference(now, firstPerson.tz, secondPerson.tz)
+    : '—';
+
+  const moonTz = isValidTimeZone(firstPerson.tz) ? firstPerson.tz : localTz;
+  const moonDate = getLocalIsoDate(now, moonTz);
+  const moonLat = firstPerson.lat || 45.0703;
+  const moonLon = firstPerson.lon || 7.6869;
 
   return (
     <div
@@ -550,49 +878,53 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
           {/* Arco discontinuo con avión animado por GSAP MotionPath (solo escritorio) */}
           <FlightConnector
             timeDiffLabel={timeDiffLabel}
-            flightTriggerKey={`${config.city_a_tz}|${config.city_b_tz}`}
+            flightTriggerKey={`${firstPerson.tz}|${secondPerson.tz}`}
             isDark={isDark}
           />
 
-          {/* Dos lados simétricos + conector compacto móvil entre ambos */}
+          {/* Dos lados simétricos: la persona actual siempre arriba/primero */}
           <div
             className={`grid grid-cols-1 md:grid-cols-2 md:divide-x ${
               isDark ? 'md:divide-[#232D47]' : 'md:divide-[#EFECE6]'
             }`}
           >
             <CityPanel
-              side="a"
-              personName={config.person_a_name}
-              cityName={config.city_a_name}
-              timeZone={config.city_a_tz}
+              position="first"
+              isCurrentUser
+              personName={firstPerson.name}
+              cityName={firstPerson.city}
+              timeZone={firstPerson.tz}
               now={now}
               isDark={isDark}
               lang={lang}
               locale={locale}
-              saving={savingSide === 'a'}
-              onSelectCity={(city) => updateBoard('a', city)}
-              onRenamePerson={(person_name) => updateBoard('a', { person_name })}
+              locating={locating}
+              locationDenied={locationDenied}
+              saving={savingSide === firstSide}
+              onRenamePerson={(person_name) => updateBoard(firstSide, { person_name })}
+              onRefreshLocation={() => syncMyLocation(firstSide, { force: true })}
             />
 
-            {/* Conector compacto animado con GSAP entre Persona A y Persona B (solo móvil) */}
+            {/* Conector compacto animado con GSAP entre ambos (solo móvil) */}
             <MobileFlightConnector
               timeDiffLabel={timeDiffLabel}
-              flightTriggerKey={`${config.city_a_tz}|${config.city_b_tz}`}
+              flightTriggerKey={`${firstPerson.tz}|${secondPerson.tz}`}
               isDark={isDark}
             />
 
             <CityPanel
-              side="b"
-              personName={config.person_b_name}
-              cityName={config.city_b_name}
-              timeZone={config.city_b_tz}
+              position="second"
+              isCurrentUser={false}
+              personName={secondPerson.name}
+              cityName={secondPerson.city}
+              timeZone={secondPerson.tz}
               now={now}
               isDark={isDark}
               lang={lang}
               locale={locale}
-              saving={savingSide === 'b'}
-              onSelectCity={(city) => updateBoard('b', city)}
-              onRenamePerson={(person_name) => updateBoard('b', { person_name })}
+              saving={savingSide === secondSide}
+              onRenamePerson={(person_name) => updateBoard(secondSide, { person_name })}
+              onShareLink={handleShareBoardLink}
             />
           </div>
         </main>
@@ -600,6 +932,7 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
         {/* Caja única de nota editable con pie de página */}
         <NoteBox
           boardSlug={boardSlug}
+          currentSide={mySide}
           latestNote={latestNote}
           now={now}
           personAName={config.person_a_name}
@@ -613,12 +946,36 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
           onSendNote={handleSendNote}
         />
 
-        {/* Enlace discreto para volver al inicio / cambiar pareja */}
-        <div className="pt-1 text-center">
+        {/* Acciones discretas: compartir enlace + cambiar de pareja */}
+        <div className="pt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs">
+          <button
+            type="button"
+            onClick={handleShareBoardLink}
+            className={`inline-flex items-center gap-1.5 transition-colors ${
+              isDark ? 'text-[#8C98B8] hover:text-[#DCE2F2]' : 'text-[#8C877E] hover:text-[#1F1E1C]'
+            }`}
+          >
+            {copiedShare ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                <span>{t.linkCopied}</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="w-3.5 h-3.5" />
+                <span>{t.shareLinkButton}</span>
+              </>
+            )}
+          </button>
+
+          <span className="opacity-30" aria-hidden="true">
+            ·
+          </span>
+
           <button
             type="button"
             onClick={onLeaveBoard}
-            className={`text-xs transition-colors ${
+            className={`transition-colors ${
               isDark ? 'text-[#6E7A9C] hover:text-[#DCE2F2]' : 'text-[#A39E95] hover:text-[#4A4742]'
             }`}
           >
@@ -635,6 +992,8 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
 export default function App() {
   const [isDark, setIsDark] = useState(getSystemPrefersDark);
   const [langInfo, setLangInfo] = useState(() => detectUserLanguage());
+  const [prefillBoard, setPrefillBoard] = useState(null);
+  const [welcomeMode, setWelcomeMode] = useState('enter');
   const [pathname, setPathname] = useState(() => {
     if (typeof window === 'undefined') return '/';
     const current = window.location.pathname || '/';
@@ -681,7 +1040,7 @@ export default function App() {
     document.body.style.backgroundColor = isDark ? '#0D121F' : '#F8F7F4';
   }, [isDark]);
 
-  // Navegación SPA para /, /admin y /<slug>
+  // Navegación SPA para /, /admin, /privacy y /<slug>
   useEffect(() => {
     function handlePopState() {
       setPathname(window.location.pathname);
@@ -699,21 +1058,35 @@ export default function App() {
   }, []);
 
   const handleEnterBoard = useCallback(
-    (slug, boardToken) => {
+    (slug, boardToken, prefill = null) => {
+      const norm = normalizeClientSlug(slug);
       if (boardToken) {
-        saveBoardToken(slug, boardToken);
+        saveBoardToken(norm, boardToken);
       }
-      saveRememberedBoardSlug(slug);
-      navigate(`/${slug}`);
+      if (prefill?.chosenSide === 'a' || prefill?.chosenSide === 'b') {
+        saveBoardSide(norm, prefill.chosenSide);
+      }
+      saveRememberedBoardSlug(norm);
+      setPrefillBoard(prefill);
+      setWelcomeMode('enter');
+      navigate(`/${norm}`);
     },
     [navigate]
   );
+
+  const handleCreateNewCouple = useCallback(() => {
+    setWelcomeMode('create');
+    navigate('/');
+  }, [navigate]);
 
   const handleLeaveBoard = useCallback(
     (slugToClear) => {
       if (slugToClear) {
         clearBoardToken(slugToClear);
+        clearBoardSide(slugToClear);
       }
+      setPrefillBoard(null);
+      setWelcomeMode('enter');
       clearRememberedBoardSlug();
       navigate('/');
     },
@@ -757,6 +1130,7 @@ export default function App() {
       <WelcomeScreen
         isDark={isDark}
         lang={langInfo.lang}
+        initialMode={welcomeMode}
         onEnterBoard={handleEnterBoard}
         onNavigate={navigate}
       />
@@ -766,10 +1140,12 @@ export default function App() {
   return (
     <CoupleBoard
       boardSlug={route.slug}
+      initialPrefill={prefillBoard}
       isDark={isDark}
       lang={langInfo.lang}
       locale={langInfo.locale}
       onNavigate={navigate}
+      onCreateNewCouple={handleCreateNewCouple}
       onLeaveBoard={() => handleLeaveBoard(route.slug)}
     />
   );

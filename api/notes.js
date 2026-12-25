@@ -34,7 +34,7 @@ export default async function handler(req, res) {
       ? normalizeSlug(body.slug)
       : '';
 
-  if (!slug || slug === 'default') {
+  if (!slug) {
     return sendJson(res, 404, { error: 'Debes indicar una pareja válida.' });
   }
 
