@@ -220,6 +220,7 @@ export default function WelcomeScreen({
       onEnterBoard(data.slug, data.boardToken, {
         board: data.board || null,
         latestNote: data.latestNote ?? null,
+        recentEmojis: Array.isArray(data.recentEmojis) ? data.recentEmojis : [],
       });
     } catch (err) {
       setEnterError(err.message || t.errVerifyCode);
@@ -366,8 +367,8 @@ export default function WelcomeScreen({
 
   return (
     <div
-      className={`min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
-        isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+      className={`relative z-10 min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
+        isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
       }`}
     >
       <div className="w-full max-w-md space-y-6">

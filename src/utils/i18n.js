@@ -14,6 +14,13 @@ const TRANSLATIONS = {
     // Moon
     moonPhaseLabel: 'Fase lunar',
     moonPhaseAria: 'Representación gráfica de la fase lunar',
+    openMoonAria: 'Ver luna más grande',
+    close: 'Cerrar',
+    moonIllumination: '{percent}% iluminada',
+    lunarDay: 'Día lunar {day}',
+    sendEmoji: 'Enviar emoji',
+    chooseEmoji: 'Envía un emoji volando',
+    partnerSentEmoji: '{name} te envió {emoji}',
     moonPhases: {
       new: 'Luna nueva',
       waxingCrescent: 'Luna creciente',
@@ -187,6 +194,13 @@ const TRANSLATIONS = {
     // Moon
     moonPhaseLabel: 'Moon phase',
     moonPhaseAria: 'Moon phase graphic',
+    openMoonAria: 'View larger moon',
+    close: 'Close',
+    moonIllumination: '{percent}% illuminated',
+    lunarDay: 'Lunar day {day}',
+    sendEmoji: 'Send emoji',
+    chooseEmoji: 'Send a flying emoji',
+    partnerSentEmoji: '{name} sent you {emoji}',
     moonPhases: {
       new: 'New Moon',
       waxingCrescent: 'Waxing Crescent',
@@ -360,6 +374,13 @@ const TRANSLATIONS = {
     // Moon
     moonPhaseLabel: 'Fase lunare',
     moonPhaseAria: 'Rappresentazione grafica della fase lunare',
+    openMoonAria: 'Ingrandisci la luna',
+    close: 'Chiudi',
+    moonIllumination: '{percent}% illuminata',
+    lunarDay: 'Giorno lunare {day}',
+    sendEmoji: 'Invia emoji',
+    chooseEmoji: 'Invia un emoji volante',
+    partnerSentEmoji: '{name} ti ha inviato {emoji}',
     moonPhases: {
       new: 'Luna nuova',
       waxingCrescent: 'Luna crescente',
@@ -533,6 +554,13 @@ const TRANSLATIONS = {
     // Moon
     moonPhaseLabel: 'Phase lunaire',
     moonPhaseAria: 'Représentation graphique de la phase lunaire',
+    openMoonAria: 'Agrandir la lune',
+    close: 'Fermer',
+    moonIllumination: 'Éclairée à {percent}%',
+    lunarDay: 'Jour lunaire {day}',
+    sendEmoji: 'Envoyer un emoji',
+    chooseEmoji: 'Envoie un emoji volant',
+    partnerSentEmoji: '{name} t’a envoyé {emoji}',
     moonPhases: {
       new: 'Nouvelle lune',
       waxingCrescent: 'Premier croissant',
@@ -706,6 +734,13 @@ const TRANSLATIONS = {
     // Moon
     moonPhaseLabel: 'Fase da lua',
     moonPhaseAria: 'Representação gráfica da fase da lua',
+    openMoonAria: 'Ver lua maior',
+    close: 'Fechar',
+    moonIllumination: '{percent}% iluminada',
+    lunarDay: 'Dia lunar {day}',
+    sendEmoji: 'Enviar emoji',
+    chooseEmoji: 'Envie um emoji voando',
+    partnerSentEmoji: '{name} te enviou {emoji}',
     moonPhases: {
       new: 'Lua nova',
       waxingCrescent: 'Lua crescente',

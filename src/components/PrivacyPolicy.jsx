@@ -8,8 +8,8 @@ export default function PrivacyPolicy({ isDark = false, lang = 'es', onBack }) {
 
   return (
     <div
-      className={`min-h-screen px-4 py-8 md:py-14 transition-colors duration-500 ${
-        isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+      className={`relative z-10 min-h-screen px-4 py-8 md:py-14 transition-colors duration-500 ${
+        isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
       }`}
     >
       <div className="mx-auto w-full max-w-2xl space-y-6">

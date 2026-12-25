@@ -76,6 +76,7 @@ export default function NoteBox({
   lang = 'es',
   locale = 'es-ES',
   sending,
+  extraAction = null,
   onSendNote,
 }) {
   const t = getTranslations(lang);
@@ -230,9 +231,9 @@ export default function NoteBox({
         )}
       </div>
 
-      {/* Paso 0: Botón centrado */}
+      {/* Paso 0: Botón centrado + botón de emojis */}
       {step === null && (
-        <div className="flex justify-center">
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
             onClick={startFlow}
@@ -245,6 +246,7 @@ export default function NoteBox({
             <PenLine className="w-4 h-4" />
             <span>{t.writeNewNote}</span>
           </button>
+          {extraAction}
         </div>
       )}
 

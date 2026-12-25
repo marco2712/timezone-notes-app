@@ -3,10 +3,12 @@ import { Check, Loader2, LogIn, Share2, User } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
 import AppFooter from './components/AppFooter.jsx';
 import CityPanel from './components/CityPanel.jsx';
+import { EmojiFlightStage, EmojiPickerButton } from './components/EmojiShower.jsx';
 import FlightConnector, { MobileFlightConnector } from './components/FlightConnector.jsx';
 import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
 import NoteBox from './components/NoteBox.jsx';
 import PrivacyPolicy from './components/PrivacyPolicy.jsx';
+import StarfieldBackground from './components/StarfieldBackground.jsx';
 import WelcomeScreen, { PinCodeInput } from './components/WelcomeScreen.jsx';
 import { detectUserLanguage, formatTemplate, getTranslations } from './utils/i18n.js';
 import { detectCurrentLocation, distanceKm, getDeviceTimeZone } from './utils/location.js';
@@ -134,6 +136,29 @@ function clearBoardSide(slug) {
   }
 }
 
+function getLastEmojiKey(slug) {
+  return `bajo_luna_last_emoji_${normalizeClientSlug(slug)}`;
+}
+
+function getLastSeenEmojiId(slug) {
+  if (typeof window === 'undefined' || !slug) return 0;
+  try {
+    const val = Number(window.localStorage.getItem(getLastEmojiKey(slug)) || '0');
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveLastSeenEmojiId(slug, id) {
+  if (typeof window === 'undefined' || !slug || !Number.isFinite(id)) return;
+  try {
+    window.localStorage.setItem(getLastEmojiKey(slug), String(id));
+  } catch {
+    // Ignorar si localStorage está bloqueado
+  }
+}
+
 function getBoardAuthHeaders(slug, tokenOverride = '') {
   const headers = {};
   const boardToken = tokenOverride || getBoardToken(slug);
@@ -245,9 +270,39 @@ function CoupleBoard({
   const [locating, setLocating] = useState(false);
   const [locationDenied, setLocationDenied] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [recentEmojis, setRecentEmojis] = useState(() =>
+    hasInitialBoard && Array.isArray(initialPrefill?.recentEmojis)
+      ? initialPrefill.recentEmojis
+      : []
+  );
+  const [flyingBursts, setFlyingBursts] = useState([]);
+  const [emojiToast, setEmojiToast] = useState('');
+  const [sendingEmoji, setSendingEmoji] = useState(false);
 
   const fetchSeqRef = useRef(0);
   const geoSyncedRef = useRef('');
+  const toastTimerRef = useRef(null);
+  const playedEmojiIdsRef = useRef(new Set());
+
+  const launchEmojiBurst = useCallback((emoji, toastText = '') => {
+    const key = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setFlyingBursts((prev) => [...prev.slice(-5), { key, emoji }]);
+    if (toastText) {
+      setEmojiToast(toastText);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setEmojiToast(''), 3800);
+    }
+  }, []);
+
+  const handleBurstDone = useCallback((key) => {
+    setFlyingBursts((prev) => prev.filter((item) => item.key !== key));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Reloj en vivo cada segundo
   useEffect(() => {
@@ -308,6 +363,9 @@ function CoupleBoard({
           }
         }
         setLatestNote(data.latestNote ?? null);
+        if (Array.isArray(data.recentEmojis)) {
+          setRecentEmojis(data.recentEmojis);
+        }
         setStatusNotice('');
       } catch (err) {
         if (seq === fetchSeqRef.current) {
@@ -342,6 +400,14 @@ function CoupleBoard({
     setUnlockError('');
     setStatusNotice('');
     setLocationDenied(false);
+    setRecentEmojis(
+      matchesPrefill && Array.isArray(initialPrefill?.recentEmojis)
+        ? initialPrefill.recentEmojis
+        : []
+    );
+    setFlyingBursts([]);
+    setEmojiToast('');
+    playedEmojiIdsRef.current = new Set();
     geoSyncedRef.current = '';
   }, [boardSlug]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -464,6 +530,47 @@ function CoupleBoard({
     [config, lang, updateBoard]
   );
 
+  // Reproducir automáticamente los emojis voladores enviados por la pareja al entrar o en vivo
+  useEffect(() => {
+    if (!mySide || requiresAuth || notFound || !Array.isArray(recentEmojis) || recentEmojis.length === 0) {
+      return;
+    }
+
+    const lastSeenId = getLastSeenEmojiId(boardSlug);
+    const partnerBursts = recentEmojis
+      .filter((b) => b && b.sender_side !== mySide && !playedEmojiIdsRef.current.has(b.id))
+      .sort((a, b) => a.id - b.id);
+
+    const unseen =
+      lastSeenId > 0
+        ? partnerBursts.filter((b) => b.id > lastSeenId)
+        : partnerBursts.slice(-2);
+
+    const maxId = recentEmojis.reduce((max, b) => Math.max(max, Number(b?.id || 0)), lastSeenId);
+    if (maxId > lastSeenId) {
+      saveLastSeenEmojiId(boardSlug, maxId);
+    }
+
+    if (unseen.length === 0) return;
+
+    const timers = [];
+    unseen.slice(-3).forEach((burst, idx) => {
+      playedEmojiIdsRef.current.add(burst.id);
+      const timer = setTimeout(() => {
+        const toastText = formatTemplate(t.partnerSentEmoji, {
+          name: burst.sender_name,
+          emoji: burst.emoji,
+        });
+        launchEmojiBurst(burst.emoji, toastText);
+      }, idx * 550);
+      timers.push(timer);
+    });
+
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+    };
+  }, [recentEmojis, mySide, requiresAuth, notFound, boardSlug, launchEmojiBurst, t.partnerSentEmoji]);
+
   // Al entrar con una persona definida, sincronizar automáticamente su ubicación por geolocalización
   useEffect(() => {
     if (!config || !mySide || requiresAuth || notFound) return;
@@ -518,6 +625,9 @@ function CoupleBoard({
         fetchSeqRef.current += 1;
         setConfig(data.board);
         setLatestNote(data.latestNote ?? null);
+        if (Array.isArray(data.recentEmojis)) {
+          setRecentEmojis(data.recentEmojis);
+        }
         setInitialLoading(false);
       } else {
         setInitialLoading(true);
@@ -566,6 +676,39 @@ function CoupleBoard({
     }
   }
 
+  async function handleSendEmoji(emoji) {
+    if (!mySide || !config || !emoji) return;
+    launchEmojiBurst(emoji);
+    setSendingEmoji(true);
+    try {
+      const senderName =
+        mySide === 'b' ? config.person_b_name : config.person_a_name;
+      const response = await fetch('/api/board', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getBoardAuthHeaders(boardSlug),
+        },
+        body: JSON.stringify({
+          action: 'send_emoji',
+          slug: boardSlug,
+          emoji,
+          sender_side: mySide,
+          sender_name: senderName,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data.burst?.id) {
+        playedEmojiIdsRef.current.add(data.burst.id);
+        saveLastSeenEmojiId(boardSlug, data.burst.id);
+      }
+    } catch {
+      // Ya se mostró localmente; no interrumpir la experiencia
+    } finally {
+      setSendingEmoji(false);
+    }
+  }
+
   async function handleSendNote({ author_name, content }) {
     setSendingNote(true);
     try {
@@ -602,8 +745,8 @@ function CoupleBoard({
   if (initialLoading) {
     return (
       <div
-        className={`min-h-screen flex items-center justify-center px-4 transition-colors duration-500 ${
-          isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+        className={`relative z-10 min-h-screen flex items-center justify-center px-4 transition-colors duration-500 ${
+          isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
         }`}
       >
         <div className="flex items-center gap-2.5 text-sm opacity-75">
@@ -618,8 +761,8 @@ function CoupleBoard({
   if (requiresAuth) {
     return (
       <div
-        className={`min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
-          isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+        className={`relative z-10 min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
+          isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
         }`}
       >
         <div className="w-full max-w-md space-y-6">
@@ -703,8 +846,8 @@ function CoupleBoard({
   if (notFound || !config) {
     return (
       <div
-        className={`min-h-screen flex items-center justify-center px-4 py-10 transition-colors duration-500 ${
-          isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+        className={`relative z-10 min-h-screen flex items-center justify-center px-4 py-10 transition-colors duration-500 ${
+          isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
         }`}
       >
         <div
@@ -745,8 +888,8 @@ function CoupleBoard({
   if (!mySide) {
     return (
       <div
-        className={`min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
-          isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+        className={`relative z-10 min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
+          isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
         }`}
       >
         <div className="w-full max-w-md space-y-6">
@@ -839,11 +982,19 @@ function CoupleBoard({
   const moonLon = firstPerson.lon || 7.6869;
 
   return (
-    <div
-      className={`min-h-screen flex flex-col items-center justify-center px-4 py-5 md:py-12 transition-colors duration-500 ${
-        isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
-      }`}
-    >
+    <>
+      <EmojiFlightStage
+        bursts={flyingBursts}
+        toastMessage={emojiToast}
+        isDark={isDark}
+        onBurstDone={handleBurstDone}
+      />
+
+      <div
+        className={`relative z-10 min-h-screen flex flex-col items-center justify-center px-4 py-5 md:py-12 transition-colors duration-500 ${
+          isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
+        }`}
+      >
       <div className="w-full max-w-4xl space-y-4 md:space-y-5">
         {/* Cabecera centrada con la luna y su fase */}
         <header className="flex flex-col items-center justify-center gap-2 pt-1 pb-1">
@@ -929,7 +1080,7 @@ function CoupleBoard({
           </div>
         </main>
 
-        {/* Caja única de nota editable con pie de página */}
+        {/* Caja única de nota editable con botón de emojis al lado */}
         <NoteBox
           boardSlug={boardSlug}
           currentSide={mySide}
@@ -943,6 +1094,14 @@ function CoupleBoard({
           lang={lang}
           locale={locale}
           sending={sendingNote}
+          extraAction={
+            <EmojiPickerButton
+              isDark={isDark}
+              lang={lang}
+              sending={sendingEmoji}
+              onSelectEmoji={handleSendEmoji}
+            />
+          }
           onSendNote={handleSendNote}
         />
 
@@ -986,6 +1145,7 @@ function CoupleBoard({
         <AppFooter isDark={isDark} lang={lang} onNavigate={onNavigate} />
       </div>
     </div>
+    </>
   );
 }
 
@@ -1115,38 +1275,35 @@ export default function App() {
     );
   }
 
-  if (route.view === 'privacy') {
-    return (
-      <PrivacyPolicy
-        isDark={isDark}
-        lang={langInfo.lang}
-        onBack={handlePrivacyBack}
-      />
-    );
-  }
-
-  if (route.view === 'welcome') {
-    return (
-      <WelcomeScreen
-        isDark={isDark}
-        lang={langInfo.lang}
-        initialMode={welcomeMode}
-        onEnterBoard={handleEnterBoard}
-        onNavigate={navigate}
-      />
-    );
-  }
-
   return (
-    <CoupleBoard
-      boardSlug={route.slug}
-      initialPrefill={prefillBoard}
-      isDark={isDark}
-      lang={langInfo.lang}
-      locale={langInfo.locale}
-      onNavigate={navigate}
-      onCreateNewCouple={handleCreateNewCouple}
-      onLeaveBoard={() => handleLeaveBoard(route.slug)}
-    />
+    <>
+      <StarfieldBackground isDark={isDark} />
+      {route.view === 'privacy' ? (
+        <PrivacyPolicy
+          isDark={isDark}
+          lang={langInfo.lang}
+          onBack={handlePrivacyBack}
+        />
+      ) : route.view === 'welcome' ? (
+        <WelcomeScreen
+          isDark={isDark}
+          lang={langInfo.lang}
+          initialMode={welcomeMode}
+          onEnterBoard={handleEnterBoard}
+          onNavigate={navigate}
+        />
+      ) : (
+        <CoupleBoard
+          boardSlug={route.slug}
+          initialPrefill={prefillBoard}
+          isDark={isDark}
+          lang={langInfo.lang}
+          locale={langInfo.locale}
+          onNavigate={navigate}
+          onCreateNewCouple={handleCreateNewCouple}
+          onLeaveBoard={() => handleLeaveBoard(route.slug)}
+        />
+      )}
+    </>
   );
 }

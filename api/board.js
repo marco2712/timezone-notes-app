@@ -104,10 +104,19 @@ export default async function handler(req, res) {
         LIMIT 5
       `;
 
+      const recentEmojis = await sql`
+        SELECT id, board_id, sender_side, sender_name, emoji, created_at
+        FROM emoji_bursts
+        WHERE board_id = ${board.id}
+        ORDER BY id DESC
+        LIMIT 10
+      `;
+
       return sendJson(res, 200, {
         config: toPublicBoard(board),
         latestNote: recentNotes[0] || null,
         recentNotes,
+        recentEmojis,
       });
     } catch (error) {
       console.error('GET /api/board error:', error);
@@ -175,12 +184,20 @@ export default async function handler(req, res) {
             ORDER BY created_at DESC, id DESC
             LIMIT 5
           `;
+          const recentEmojis = await sql`
+            SELECT id, board_id, sender_side, sender_name, emoji, created_at
+            FROM emoji_bursts
+            WHERE board_id = ${rows[0].id}
+            ORDER BY id DESC
+            LIMIT 10
+          `;
           const boardToken = createBoardToken(rows[0]);
           return sendJson(res, 200, {
             slug: rows[0].slug,
             board: toPublicBoard(rows[0]),
             latestNote: recentNotes[0] || null,
             recentNotes,
+            recentEmojis,
             boardToken,
           });
         }
@@ -210,12 +227,21 @@ export default async function handler(req, res) {
           LIMIT 5
         `;
 
+        const recentEmojis = await sql`
+          SELECT id, board_id, sender_side, sender_name, emoji, created_at
+          FROM emoji_bursts
+          WHERE board_id = ${rows[0].id}
+          ORDER BY id DESC
+          LIMIT 10
+        `;
+
         const boardToken = createBoardToken(rows[0]);
         return sendJson(res, 200, {
           slug: rows[0].slug,
           board: toPublicBoard(rows[0]),
           latestNote: recentNotes[0] || null,
           recentNotes,
+          recentEmojis,
           boardToken,
         });
       } catch (error) {
@@ -312,6 +338,63 @@ export default async function handler(req, res) {
         console.error('POST /api/board create error:', error);
         return sendJson(res, 500, {
           error: error.message || 'No se pudo crear la pareja.',
+        });
+      }
+    }
+
+    // Enviar ráfaga de emojis voladores para que aparezcan a la pareja
+    if (action === 'send_emoji') {
+      const targetSlug =
+        typeof body.slug === 'string' && body.slug.trim()
+          ? normalizeSlug(body.slug)
+          : '';
+      const emoji = typeof body.emoji === 'string' ? body.emoji.trim() : '';
+      const senderSide = body.sender_side === 'b' ? 'b' : 'a';
+      const senderName =
+        typeof body.sender_name === 'string' ? body.sender_name.trim().slice(0, 60) : '';
+
+      if (!targetSlug) {
+        return sendJson(res, 404, { error: 'Espacio no encontrado.', notFound: true });
+      }
+      if (!emoji || emoji.length > 16) {
+        return sendJson(res, 400, { error: 'Emoji inválido.' });
+      }
+
+      try {
+        const sql = getSql();
+        await ensureSchema(sql);
+
+        const boards = await sql`
+          SELECT id, slug, access_code, person_a_name, person_b_name
+          FROM boards
+          WHERE slug = ${targetSlug}
+          LIMIT 1
+        `;
+        const board = boards[0];
+        if (!board) {
+          return sendJson(res, 404, { error: 'Espacio no encontrado.', notFound: true });
+        }
+        if (!isAuthorizedForBoard(req, board)) {
+          return sendJson(res, 401, {
+            error: 'Se requiere el código de acceso para enviar emojis.',
+            requiresAuth: true,
+          });
+        }
+
+        const resolvedName =
+          senderName || (senderSide === 'b' ? board.person_b_name : board.person_a_name);
+
+        const inserted = await sql`
+          INSERT INTO emoji_bursts (board_id, sender_side, sender_name, emoji)
+          VALUES (${board.id}, ${senderSide}, ${resolvedName}, ${emoji})
+          RETURNING id, board_id, sender_side, sender_name, emoji, created_at
+        `;
+
+        return sendJson(res, 201, { burst: inserted[0] });
+      } catch (error) {
+        console.error('POST /api/board send_emoji error:', error);
+        return sendJson(res, 500, {
+          error: error.message || 'No se pudo enviar el emoji.',
         });
       }
     }

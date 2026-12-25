@@ -129,6 +129,21 @@ export async function ensureSchema(sql) {
     )
   `;
 
+  await sql`
+    CREATE TABLE IF NOT EXISTS emoji_bursts (
+      id SERIAL PRIMARY KEY,
+      board_id INT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      sender_side VARCHAR(1) NOT NULL,
+      sender_name TEXT NOT NULL,
+      emoji VARCHAR(16) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_emoji_bursts_board_created
+    ON emoji_bursts (board_id, created_at DESC, id DESC)
+  `;
+
   schemaReady = true;
 }
 
