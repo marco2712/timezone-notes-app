@@ -16,9 +16,7 @@ export default function PrivacyPolicy({ isDark = false, lang = 'es', onBack }) {
         <button
           type="button"
           onClick={onBack}
-          className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors ${
-            isDark ? 'text-[#8C98B8] hover:text-white' : 'text-[#73706A] hover:text-[#1F1E1C]'
-          }`}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9EB0DC] hover:text-white transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>{t.back}</span>
@@ -79,11 +77,7 @@ export default function PrivacyPolicy({ isDark = false, lang = 'es', onBack }) {
           </div>
         </article>
 
-        <footer
-          className={`text-center text-[11px] ${
-            isDark ? 'text-[#667396]' : 'text-[#A39E95]'
-          }`}
-        >
+        <footer className="text-center text-[11px] text-[#8A9AC0]">
           © {year} {t.appName}. {t.allRightsReserved}
         </footer>
       </div>

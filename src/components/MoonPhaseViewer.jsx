@@ -327,18 +327,10 @@ export function MoonPhaseViewer({
         </button>
 
         <div className="space-y-0.5">
-          <p
-            className={`text-[11px] font-medium uppercase tracking-[0.14em] transition-colors ${
-              isDark ? 'text-[#8C98B8]' : 'text-[#8C877E]'
-            }`}
-          >
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#9EB0DC]">
             {t.moonPhaseLabel}
           </p>
-          <h1
-            className={`text-sm sm:text-base font-semibold tracking-tight transition-colors ${
-              isDark ? 'text-[#F5F4F0]' : 'text-[#1F1E1C]'
-            }`}
-          >
+          <h1 className="text-sm sm:text-base font-semibold tracking-tight text-[#F5F4F0]">
             {moonInfo.phaseName}
           </h1>
         </div>

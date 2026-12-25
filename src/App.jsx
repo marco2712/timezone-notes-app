@@ -744,12 +744,8 @@ function CoupleBoard({
   // Estado de carga inicial
   if (initialLoading) {
     return (
-      <div
-        className={`relative z-10 min-h-screen flex items-center justify-center px-4 transition-colors duration-500 ${
-          isDark ? 'text-[#F4F3EE]' : 'text-[#1F1E1C]'
-        }`}
-      >
-        <div className="flex items-center gap-2.5 text-sm opacity-75">
+      <div className="relative z-10 min-h-screen flex items-center justify-center px-4 text-[#E8ECF8]">
+        <div className="flex items-center gap-2.5 text-sm opacity-85">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>{t.loadingSpace}</span>
         </div>
@@ -1008,9 +1004,7 @@ function CoupleBoard({
 
           {statusNotice && (
             <p
-              className={`text-[11px] leading-snug text-center max-w-md ${
-                isDark ? 'text-[#8C98B8]' : 'text-[#9C978E]'
-              }`}
+              className="text-[11px] leading-snug text-center max-w-md text-[#9EB0DC]"
               title={statusNotice}
             >
               {statusNotice}
@@ -1110,13 +1104,11 @@ function CoupleBoard({
           <button
             type="button"
             onClick={handleShareBoardLink}
-            className={`inline-flex items-center gap-1.5 transition-colors ${
-              isDark ? 'text-[#8C98B8] hover:text-[#DCE2F2]' : 'text-[#8C877E] hover:text-[#1F1E1C]'
-            }`}
+            className="inline-flex items-center gap-1.5 text-[#A5B7E2] hover:text-white transition-colors"
           >
             {copiedShare ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{t.linkCopied}</span>
               </>
             ) : (
@@ -1127,16 +1119,14 @@ function CoupleBoard({
             )}
           </button>
 
-          <span className="opacity-30" aria-hidden="true">
+          <span className="text-[#5B6B94]" aria-hidden="true">
             ·
           </span>
 
           <button
             type="button"
             onClick={onLeaveBoard}
-            className={`transition-colors ${
-              isDark ? 'text-[#6E7A9C] hover:text-[#DCE2F2]' : 'text-[#A39E95] hover:text-[#4A4742]'
-            }`}
+            className="text-[#8A9AC0] hover:text-white transition-colors"
           >
             {t.switchCouple}
           </button>
@@ -1195,10 +1185,10 @@ export default function App() {
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, []);
 
-  // Sincronizar color de fondo del body con el tema actual
+  // Sincronizar color de fondo del body con el cielo estrellado
   useEffect(() => {
-    document.body.style.backgroundColor = isDark ? '#0D121F' : '#F8F7F4';
-  }, [isDark]);
+    document.body.style.backgroundColor = '#070B17';
+  }, []);
 
   // Navegación SPA para /, /admin, /privacy y /<slug>
   useEffect(() => {

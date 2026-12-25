@@ -6,11 +6,7 @@ export default function AppFooter({ isDark = false, lang = 'es', onNavigate }) {
   const year = new Date().getFullYear();
 
   return (
-    <footer
-      className={`pt-4 pb-1 text-center text-[11px] flex flex-wrap items-center justify-center gap-x-2 gap-y-1 transition-colors ${
-        isDark ? 'text-[#667396]' : 'text-[#A39E95]'
-      }`}
-    >
+    <footer className="pt-4 pb-1 text-center text-[11px] flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[#8A9AC0] transition-colors">
       <span>
         © {year} {t.appName}. {t.allRightsReserved}
       </span>
@@ -25,9 +21,7 @@ export default function AppFooter({ isDark = false, lang = 'es', onNavigate }) {
             onNavigate('/privacy');
           }
         }}
-        className={`underline underline-offset-2 transition-colors ${
-          isDark ? 'hover:text-[#C6D2F0]' : 'hover:text-[#4A4742]'
-        }`}
+        className="underline underline-offset-2 hover:text-[#E8ECF8] transition-colors"
       >
         {t.privacyPolicy}
       </a>

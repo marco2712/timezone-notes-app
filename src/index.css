@@ -6,16 +6,8 @@
   html,
   body {
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #f8f7f4;
-    color: #1f1e1c;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    html,
-    body {
-      background-color: #0d121f;
-      color: #f4f3ee;
-    }
+    background-color: #070b17;
+    color: #f4f3ee;
   }
 }
 

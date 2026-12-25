@@ -24,12 +24,12 @@ function EmojiBurstWave({ burst, onComplete }) {
     Array.from({ length: 16 }, (_, idx) => ({
       id: idx,
       leftPct: 6 + ((idx * 17 + Math.random() * 14) % 88),
-      sizePx: 24 + Math.round(Math.random() * 20),
+      sizePx: 26 + Math.round(Math.random() * 20),
       driftX: (Math.random() - 0.5) * 140,
       swayX: (Math.random() - 0.5) * 70,
-      rotation: (Math.random() - 0.5) * 56,
-      duration: 2.5 + Math.random() * 1.4,
-      delay: idx * 0.065 + Math.random() * 0.12,
+      rotation: (Math.random() - 0.5) * 52,
+      duration: 2.6 + Math.random() * 1.4,
+      delay: idx * 0.07 + Math.random() * 0.12,
     }))
   );
 
@@ -41,35 +41,32 @@ function EmojiBurstWave({ burst, onComplete }) {
       const nodes = waveRef.current.querySelectorAll('[data-flying-emoji]');
       let maxTotal = 0;
 
+      // Posicionar TODOS los emojis debajo de la pantalla inmediatamente antes del delay
+      gsap.set(nodes, { y: 0, x: 0, scale: 0.35, opacity: 0 });
+
       nodes.forEach((node, index) => {
         const p = particles.current[index];
         if (!p) return;
         maxTotal = Math.max(maxTotal, p.delay + p.duration);
 
         const tl = gsap.timeline({ delay: p.delay });
-        tl.set(node, {
-          y: vh + 60,
-          x: 0,
-          scale: 0.35,
-          opacity: 0,
-          rotation: -p.rotation * 0.5,
+        tl.to(node, {
+          opacity: 1,
+          scale: 1,
+          rotation: -p.rotation * 0.35,
+          duration: 0.32,
+          ease: 'back.out(1.8)',
         })
-          .to(node, {
-            opacity: 1,
-            scale: 1,
-            duration: 0.32,
-            ease: 'back.out(1.8)',
-          })
           .to(
             node,
             {
-              y: -140,
+              y: -(vh + 170),
               x: p.driftX,
               rotation: p.rotation,
               duration: p.duration,
               ease: 'power1.out',
             },
-            '-=0.25'
+            '-=0.26'
           )
           .to(
             node,
@@ -86,7 +83,7 @@ function EmojiBurstWave({ burst, onComplete }) {
             node,
             {
               opacity: 0,
-              scale: 0.7,
+              scale: 0.72,
               duration: 0.55,
               ease: 'power2.in',
             },
@@ -94,7 +91,7 @@ function EmojiBurstWave({ burst, onComplete }) {
           );
       });
 
-      const cleanupDelay = Math.max(2.6, maxTotal + 0.3);
+      const cleanupDelay = Math.max(2.8, maxTotal + 0.3);
       gsap.delayedCall(cleanupDelay, () => {
         onComplete?.(burst.key);
       });
@@ -112,11 +109,12 @@ function EmojiBurstWave({ burst, onComplete }) {
           style={{
             position: 'absolute',
             left: `${p.leftPct}%`,
-            top: 0,
+            bottom: '-64px',
+            opacity: 0,
             fontSize: `${p.sizePx}px`,
             lineHeight: 1,
             willChange: 'transform, opacity',
-            filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.22))',
+            filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.28))',
           }}
         >
           {burst.emoji}
@@ -127,8 +125,8 @@ function EmojiBurstWave({ burst, onComplete }) {
 }
 
 /**
- * Capa global que muestra los emojis volando por toda la pantalla con GSAP
- * y un aviso flotante cuando la pareja te envió emojis.
+ * Capa global que muestra los emojis volando desde abajo hacia arriba con GSAP
+ * y un aviso flotante discreto en la parte inferior cuando la pareja envió emojis.
  */
 export function EmojiFlightStage({ bursts, toastMessage, isDark = false, onBurstDone }) {
   const toastRef = useRef(null);
@@ -138,7 +136,7 @@ export function EmojiFlightStage({ bursts, toastMessage, isDark = false, onBurst
     const ctx = gsap.context(() => {
       gsap.fromTo(
         toastRef.current,
-        { y: -18, opacity: 0, scale: 0.94 },
+        { y: 18, opacity: 0, scale: 0.94 },
         { y: 0, opacity: 1, scale: 1, duration: 0.4, ease: 'back.out(1.7)' }
       );
     }, toastRef);
@@ -152,13 +150,13 @@ export function EmojiFlightStage({ bursts, toastMessage, isDark = false, onBurst
       ))}
 
       {toastMessage && (
-        <div className="fixed top-5 inset-x-0 flex justify-center px-4">
+        <div className="fixed bottom-6 inset-x-0 flex justify-center px-4">
           <div
             ref={toastRef}
             className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-medium shadow-lg backdrop-blur-md ${
               isDark
-                ? 'border-[#2E3C61] bg-[#151C2E]/90 text-[#F4F3EE] shadow-black/40'
-                : 'border-[#E7E5E0] bg-white/95 text-[#1F1E1C] shadow-black/10'
+                ? 'border-[#2E3C61] bg-[#151C2E]/95 text-[#F4F3EE] shadow-black/50'
+                : 'border-[#E7E5E0] bg-white/95 text-[#1F1E1C] shadow-black/20'
             }`}
           >
             <span>{toastMessage}</span>
