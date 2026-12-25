@@ -42,7 +42,11 @@ const EMPTY_FORM = {
 };
 
 function generateRandomPin() {
-  return String(Math.floor(1000 + Math.random() * 9000));
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const l1 = letters[Math.floor(Math.random() * letters.length)];
+  const l2 = letters[Math.floor(Math.random() * letters.length)];
+  const digits = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+  return `${l1}${l2}${digits}`;
 }
 
 function slugifyCouple(nameA = '', nameB = '') {
@@ -823,19 +827,23 @@ export default function AdminPanel({ isDark = false, lang = 'es', locale = 'es-E
                     </label>
                     <input
                       type="text"
-                      inputMode="numeric"
-                      pattern="\d{4}"
+                      inputMode="text"
+                      autoCapitalize="characters"
+                      pattern="([A-Za-z]{2}[0-9]{4}|[0-9]{4})"
                       required
-                      maxLength={4}
+                      maxLength={6}
                       value={form.access_code}
                       onChange={(e) =>
                         updateFormField(
                           'access_code',
-                          e.target.value.replace(/\D/g, '').slice(0, 4)
+                          e.target.value
+                            .toUpperCase()
+                            .replace(/[^A-Z0-9]/g, '')
+                            .slice(0, 6)
                         )
                       }
-                      placeholder="1234"
-                      className={`w-36 rounded-lg border px-3 py-1.5 text-sm font-mono tracking-[0.25em] text-center focus:outline-none ${inputClass}`}
+                      placeholder="SM2412"
+                      className={`w-40 rounded-lg border px-3 py-1.5 text-sm font-mono uppercase tracking-[0.2em] text-center focus:outline-none ${inputClass}`}
                     />
                   </div>
                 </div>

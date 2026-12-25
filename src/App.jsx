@@ -9,7 +9,8 @@ import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
 import NoteBox from './components/NoteBox.jsx';
 import PrivacyPolicy from './components/PrivacyPolicy.jsx';
 import StarfieldBackground from './components/StarfieldBackground.jsx';
-import WelcomeScreen, { PinCodeInput } from './components/WelcomeScreen.jsx';
+import UpgradeCodeBanner from './components/UpgradeCodeBanner.jsx';
+import WelcomeScreen, { PinCodeInput, isValidEnterCode } from './components/WelcomeScreen.jsx';
 import { detectUserLanguage, formatTemplate, getTranslations } from './utils/i18n.js';
 import { detectCurrentLocation, distanceKm, getDeviceTimeZone } from './utils/location.js';
 import { formatTimeDifference, getLocalIsoDate, isValidTimeZone } from './utils/time.js';
@@ -585,7 +586,7 @@ function CoupleBoard({
     e.preventDefault();
     if (unlocking) return;
 
-    if (!/^\d{4}$/.test(unlockCode)) {
+    if (!isValidEnterCode(unlockCode)) {
       setUnlockError(t.errEnterPin4);
       return;
     }
@@ -805,6 +806,7 @@ function CoupleBoard({
               isDark={isDark}
               lang={lang}
               autoFocus
+              allowLegacyDigits
               disabled={unlocking}
             />
 
@@ -813,7 +815,7 @@ function CoupleBoard({
             <div className="space-y-4">
               <button
                 type="submit"
-                disabled={unlockCode.length !== 4 || unlocking}
+                disabled={!isValidEnterCode(unlockCode) || unlocking}
                 className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm disabled:opacity-40 transition-colors ${
                   isDark
                     ? 'bg-[#E8ECF8] text-[#111728] hover:bg-white'
@@ -1024,6 +1026,28 @@ function CoupleBoard({
             </p>
           )}
         </header>
+
+        {/* Aviso opcional para parejas con código antiguo de 4 dígitos */}
+        <UpgradeCodeBanner
+          needsUpgrade={Boolean(config.needs_code_upgrade)}
+          boardSlug={boardSlug}
+          partnerName={secondPerson.name}
+          isDark={isDark}
+          lang={lang}
+          authHeaders={getBoardAuthHeaders(boardSlug)}
+          onUpgraded={(updatedBoard, nextToken) => {
+            if (nextToken) {
+              saveBoardToken(boardSlug, nextToken);
+            }
+            if (updatedBoard) {
+              setConfig(updatedBoard);
+            }
+          }}
+          onAuthExpired={() => {
+            clearBoardToken(boardSlug);
+            setRequiresAuth(true);
+          }}
+        />
 
         {/* Tarjeta principal de relojes y arco de vuelo GSAP */}
         <main

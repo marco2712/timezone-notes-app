@@ -15,6 +15,37 @@ import { formatTemplate, getTranslations } from '../utils/i18n.js';
 import { cityNameFromTimeZone, getDeviceTimeZone } from '../utils/location.js';
 import { getLocalIsoDate } from '../utils/time.js';
 
+export function isValidCreateCode(code = '') {
+  return /^[A-Z]{2}\d{4}$/.test(String(code || '').trim().toUpperCase());
+}
+
+export function isValidEnterCode(code = '') {
+  return /^(?:[A-Z]{2}\d{4}|\d{4})$/.test(String(code || '').trim().toUpperCase());
+}
+
+function parseCodeToSlots(raw = '') {
+  const clean = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (/^\d{1,4}$/.test(clean) && !/[A-Z]/.test(clean)) {
+    return ['', '', clean[0] || '', clean[1] || '', clean[2] || '', clean[3] || ''];
+  }
+  const letters = clean.replace(/[^A-Z]/g, '').slice(0, 2);
+  const digits = clean.replace(/\D/g, '').slice(0, 4);
+  return [
+    letters[0] || '',
+    letters[1] || '',
+    digits[0] || '',
+    digits[1] || '',
+    digits[2] || '',
+    digits[3] || '',
+  ];
+}
+
+function slotsToCode(slots) {
+  return `${slots[0] || ''}${slots[1] || ''}${slots[2] || ''}${slots[3] || ''}${slots[4] || ''}${slots[5] || ''}`;
+}
+
 export function PinCodeInput({
   value,
   onChange,
@@ -22,15 +53,16 @@ export function PinCodeInput({
   lang = 'es',
   autoFocus = false,
   disabled = false,
+  allowLegacyDigits = false,
 }) {
   const t = getTranslations(lang);
   const inputsRef = useRef([]);
-  const [slots, setSlots] = useState(() => [0, 1, 2, 3].map((i) => value[i] || ''));
+  const [slots, setSlots] = useState(() => parseCodeToSlots(value));
 
   useEffect(() => {
-    const joined = slots.join('');
-    if (value !== joined) {
-      setSlots([0, 1, 2, 3].map((i) => value[i] || ''));
+    const joined = slotsToCode(slots);
+    if ((value || '').toUpperCase() !== joined) {
+      setSlots(parseCodeToSlots(value));
     }
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -42,41 +74,125 @@ export function PinCodeInput({
 
   function commitSlots(nextSlots) {
     setSlots(nextSlots);
-    onChange(nextSlots.join(''));
+    onChange(slotsToCode(nextSlots));
   }
 
-  function setDigitAt(index, rawValue) {
-    const clean = rawValue.replace(/\D/g, '');
-    if (!clean) {
+  function applyFullString(rawText) {
+    const clean = String(rawText || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    if (!clean) return false;
+
+    const letters = clean.replace(/[^A-Z]/g, '').slice(0, 2);
+    const digits = clean.replace(/\D/g, '').slice(0, 4);
+
+    if (letters.length === 2 && digits.length > 0) {
+      const next = [
+        letters[0],
+        letters[1],
+        digits[0] || '',
+        digits[1] || '',
+        digits[2] || '',
+        digits[3] || '',
+      ];
+      commitSlots(next);
+      const focusIdx = Math.min(5, 1 + digits.length);
+      inputsRef.current[focusIdx]?.focus();
+      return true;
+    }
+
+    if (letters.length === 0 && digits.length > 0) {
+      const next = allowLegacyDigits
+        ? ['', '', digits[0] || '', digits[1] || '', digits[2] || '', digits[3] || '']
+        : [
+            slots[0],
+            slots[1],
+            digits[0] || '',
+            digits[1] || '',
+            digits[2] || '',
+            digits[3] || '',
+          ];
+      commitSlots(next);
+      const focusIdx = Math.min(5, 2 + digits.length - 1);
+      inputsRef.current[focusIdx]?.focus();
+      return true;
+    }
+
+    if (letters.length > 0) {
+      const next = [
+        letters[0] || '',
+        letters[1] || '',
+        digits[0] || slots[2],
+        digits[1] || slots[3],
+        digits[2] || slots[4],
+        digits[3] || slots[5],
+      ];
+      commitSlots(next);
+      const focusIdx = letters.length < 2 ? letters.length : Math.min(5, 2 + digits.length);
+      inputsRef.current[focusIdx]?.focus();
+      return true;
+    }
+
+    return false;
+  }
+
+  function setCharAt(index, rawValue) {
+    const isLetterSlot = index < 2;
+    const upper = String(rawValue || '').toUpperCase();
+    const alphaNum = upper.replace(/[^A-Z0-9]/g, '');
+
+    if (!alphaNum) {
       const next = [...slots];
       next[index] = '';
       commitSlots(next);
       return;
     }
 
-    if (clean.length >= 4) {
-      const next = [0, 1, 2, 3].map((i) => clean[i] || '');
+    // Autocompletar si el usuario pega o usa autofill de un código completo
+    if (alphaNum.length >= 6 || (alphaNum.length === 4 && /^\d{4}$/.test(alphaNum))) {
+      if (applyFullString(alphaNum)) return;
+    }
+
+    // Compatibilidad fluida: si un usuario con PIN antiguo de 4 dígitos empieza a escribir números en la casilla 1
+    if (
+      isLetterSlot &&
+      allowLegacyDigits &&
+      !slots[0] &&
+      !slots[1] &&
+      /^\d+$/.test(alphaNum)
+    ) {
+      const digits = alphaNum.slice(0, 4);
+      const next = ['', '', digits[0] || '', digits[1] || '', digits[2] || '', digits[3] || ''];
       commitSlots(next);
-      inputsRef.current[3]?.focus();
+      const focusIdx = Math.min(5, 2 + digits.length);
+      inputsRef.current[focusIdx]?.focus();
       return;
     }
 
-    const prevDigit = slots[index];
-    let digit = clean;
-    if (clean.length > 1) {
-      if (prevDigit && clean.includes(prevDigit)) {
-        const idx = clean.indexOf(prevDigit);
-        const rest = clean.slice(0, idx) + clean.slice(idx + 1);
-        digit = rest.slice(-1);
+    const filtered = isLetterSlot
+      ? alphaNum.replace(/[^A-Z]/g, '')
+      : alphaNum.replace(/\D/g, '');
+
+    if (!filtered) {
+      return;
+    }
+
+    const prevChar = slots[index];
+    let char = filtered;
+    if (filtered.length > 1) {
+      if (prevChar && filtered.includes(prevChar)) {
+        const idx = filtered.indexOf(prevChar);
+        const rest = filtered.slice(0, idx) + filtered.slice(idx + 1);
+        char = rest.slice(-1);
       } else {
-        digit = clean.slice(-1);
+        char = filtered.slice(-1);
       }
     }
 
     const next = [...slots];
-    next[index] = digit;
+    next[index] = char;
     commitSlots(next);
-    if (index < 3) {
+    if (index < 5) {
       inputsRef.current[index + 1]?.focus();
     }
   }
@@ -97,48 +213,100 @@ export function PinCodeInput({
       }
     } else if (e.key === 'ArrowLeft' && index > 0) {
       inputsRef.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < 3) {
+    } else if (e.key === 'ArrowRight' && index < 5) {
       inputsRef.current[index + 1]?.focus();
     }
   }
 
   function handlePaste(e) {
     e.preventDefault();
-    const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 4);
-    if (!pasted) return;
-    const next = [0, 1, 2, 3].map((i) => pasted[i] || '');
-    commitSlots(next);
-    const focusIdx = Math.min(3, pasted.length - 1);
-    inputsRef.current[Math.max(0, focusIdx)]?.focus();
+    const pasted = e.clipboardData?.getData('text') || '';
+    applyFullString(pasted);
   }
 
+  const slotBaseClass = `w-9 h-11 sm:w-11 sm:h-12 rounded-xl border text-center text-lg sm:text-xl font-semibold uppercase tabular-clock focus:outline-none focus:ring-2 transition-colors ${
+    isDark
+      ? 'border-[#2D3B5E] bg-[#111728] text-[#F5F4F0] placeholder:text-[#3A4A73] focus:border-indigo-400 focus:ring-indigo-400/25'
+      : 'border-[#DFDBD2] bg-[#FAF9F6] text-[#1F1E1C] placeholder:text-[#CCC7BD] focus:border-[#8C8476] focus:ring-[#D6D2C9]/60'
+  }`;
+
+  const hintClass = `text-[10px] font-medium uppercase tracking-[0.12em] ${
+    isDark ? 'text-[#7F8CAE]' : 'text-[#9C978E]'
+  }`;
+
   return (
-    <div className="flex items-center justify-center gap-2.5 sm:gap-3" onPaste={handlePaste}>
-      {slots.map((digit, idx) => (
-        <input
-          key={idx}
-          ref={(el) => {
-            inputsRef.current[idx] = el;
-          }}
-          type="text"
-          inputMode="numeric"
-          enterKeyHint={idx === 3 ? 'go' : 'next'}
-          autoComplete="one-time-code"
-          pattern="[0-9]*"
-          maxLength={4}
-          disabled={disabled}
-          value={digit}
-          aria-label={formatTemplate(t.pinDigitAria, { n: idx + 1 })}
-          onChange={(e) => setDigitAt(idx, e.target.value)}
-          onKeyDown={(e) => handleKeyDown(idx, e)}
-          onFocus={(e) => e.target.select()}
-          className={`w-12 h-12 sm:w-14 sm:h-14 rounded-xl border text-center text-xl sm:text-2xl font-semibold tabular-clock focus:outline-none focus:ring-2 transition-colors ${
-            isDark
-              ? 'border-[#2D3B5E] bg-[#111728] text-[#F5F4F0] focus:border-indigo-400 focus:ring-indigo-400/25'
-              : 'border-[#DFDBD2] bg-[#FAF9F6] text-[#1F1E1C] focus:border-[#8C8476] focus:ring-[#D6D2C9]/60'
+    <div className="flex flex-col items-center gap-1.5" onPaste={handlePaste}>
+      <div className="flex items-start justify-center gap-2 sm:gap-2.5">
+        {/* Grupo de 2 letras */}
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {[0, 1].map((idx) => (
+              <input
+                key={idx}
+                ref={(el) => {
+                  inputsRef.current[idx] = el;
+                }}
+                type="text"
+                inputMode="text"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="next"
+                autoComplete="off"
+                maxLength={6}
+                disabled={disabled}
+                value={slots[idx]}
+                placeholder="A"
+                aria-label={formatTemplate(t.pinLetterAria, { n: idx + 1 })}
+                onChange={(e) => setCharAt(idx, e.target.value)}
+                onKeyDown={(e) => handleKeyDown(idx, e)}
+                onFocus={(e) => e.target.select()}
+                className={slotBaseClass}
+              />
+            ))}
+          </div>
+          <span className={hintClass}>{t.codeLettersHint}</span>
+        </div>
+
+        {/* Separador */}
+        <span
+          aria-hidden="true"
+          className={`pt-2.5 sm:pt-3 text-base font-medium select-none ${
+            isDark ? 'text-[#55648A]' : 'text-[#BFB9AE]'
           }`}
-        />
-      ))}
+        >
+          –
+        </span>
+
+        {/* Grupo de 4 números */}
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {[2, 3, 4, 5].map((idx) => (
+              <input
+                key={idx}
+                ref={(el) => {
+                  inputsRef.current[idx] = el;
+                }}
+                type="text"
+                inputMode="numeric"
+                enterKeyHint={idx === 5 ? 'go' : 'next'}
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={6}
+                disabled={disabled}
+                value={slots[idx]}
+                placeholder="0"
+                aria-label={formatTemplate(t.pinDigitAria, { n: idx - 1 })}
+                onChange={(e) => setCharAt(idx, e.target.value)}
+                onKeyDown={(e) => handleKeyDown(idx, e)}
+                onFocus={(e) => e.target.select()}
+                className={slotBaseClass}
+              />
+            ))}
+          </div>
+          <span className={hintClass}>{t.codeDigitsHint}</span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -155,13 +323,12 @@ export default function WelcomeScreen({
   // 'enter' (por defecto) | 'create' | 'created' (compartir link con la pareja)
   const [mode, setMode] = useState(initialMode === 'create' ? 'create' : 'enter');
 
-  // Estado para ingresar con nombre + código de 4 dígitos
-  const [enterName, setEnterName] = useState('');
+  // Estado para ingresar con código (2 letras + 4 números, o código antiguo de 4 dígitos)
   const [enterCode, setEnterCode] = useState('');
   const [entering, setEntering] = useState(false);
   const [enterError, setEnterError] = useState('');
 
-  // Estado para crear nueva pareja (solo 2 nombres + PIN; ubicación automática)
+  // Estado para crear nueva pareja (2 nombres + código de 2 letras y 4 números; ubicación automática)
   const [personA, setPersonA] = useState('');
   const [personB, setPersonB] = useState('');
   const [createCode, setCreateCode] = useState('');
@@ -191,12 +358,7 @@ export default function WelcomeScreen({
     e.preventDefault();
     if (entering) return;
 
-    const cleanName = enterName.trim();
-    if (!cleanName) {
-      setEnterError(t.errEnterName);
-      return;
-    }
-    if (!/^\d{4}$/.test(enterCode)) {
+    if (!isValidEnterCode(enterCode)) {
       setEnterError(t.errEnterPin4);
       return;
     }
@@ -210,7 +372,6 @@ export default function WelcomeScreen({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'enter',
-          name: cleanName,
           access_code: enterCode,
         }),
       });
@@ -220,7 +381,7 @@ export default function WelcomeScreen({
       }
       const data = await response.json();
       if (response.status === 401 || response.status === 404) {
-        throw new Error(t.errInvalidCredentials);
+        throw new Error(t.errWrongCode);
       }
       if (!response.ok || !data.slug) {
         throw new Error(t.errVerifyCode);
@@ -229,7 +390,6 @@ export default function WelcomeScreen({
         board: data.board || null,
         latestNote: data.latestNote ?? null,
         recentEmojis: Array.isArray(data.recentEmojis) ? data.recentEmojis : [],
-        chosenSide: data.matchedSide || null,
       });
     } catch (err) {
       setEnterError(err.message || t.errVerifyCode);
@@ -244,12 +404,13 @@ export default function WelcomeScreen({
 
     const cleanA = personA.trim();
     const cleanB = personB.trim();
+    const cleanCode = String(createCode || '').trim().toUpperCase();
 
     if (!cleanA || !cleanB) {
       setCreateError(t.errEnterTwoNames);
       return;
     }
-    if (!/^\d{4}$/.test(createCode)) {
+    if (!isValidCreateCode(cleanCode)) {
       setCreateError(t.errCreatePin4);
       return;
     }
@@ -276,7 +437,7 @@ export default function WelcomeScreen({
           city_b_tz: '',
           city_b_lat: 0,
           city_b_lon: 0,
-          access_code: createCode,
+          access_code: cleanCode,
         }),
       });
       const contentType = response.headers.get('content-type') || '';
@@ -295,7 +456,7 @@ export default function WelcomeScreen({
         slug: data.slug,
         boardToken: data.boardToken,
         board: data.board || null,
-        code: createCode,
+        code: cleanCode,
         partnerName: cleanB,
       });
       setMode('created');
@@ -400,33 +561,22 @@ export default function WelcomeScreen({
                 </p>
               </div>
 
-              <div className="space-y-4">
-                <input
-                  type="text"
-                  required
-                  maxLength={60}
-                  autoFocus
-                  value={enterName}
-                  onChange={(e) => setEnterName(e.target.value)}
-                  placeholder={t.enterNamePlaceholder}
-                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm text-center focus:outline-none transition-colors ${inputClass}`}
-                />
-
-                <PinCodeInput
-                  value={enterCode}
-                  onChange={setEnterCode}
-                  isDark={isDark}
-                  lang={lang}
-                  disabled={entering}
-                />
-              </div>
+              <PinCodeInput
+                value={enterCode}
+                onChange={setEnterCode}
+                isDark={isDark}
+                lang={lang}
+                autoFocus
+                allowLegacyDigits
+                disabled={entering}
+              />
 
               {enterError && <p className="text-xs text-red-500">{enterError}</p>}
 
               <div className="space-y-4">
                 <button
                   type="submit"
-                  disabled={!enterName.trim() || enterCode.length !== 4 || entering}
+                  disabled={!isValidEnterCode(enterCode) || entering}
                   className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm disabled:opacity-40 transition-colors ${primaryBtnClass}`}
                 >
                   {entering ? (

@@ -1,10 +1,10 @@
 -- Esquema de base de datos para "Bajo la misma luna" (Neon PostgreSQL)
 
--- Tableros / parejas (cada pareja tiene su propio slug y código de acceso de 4 dígitos)
+-- Tableros / parejas (cada pareja tiene su propio slug y código de acceso: 2 letras + 4 números)
 CREATE TABLE IF NOT EXISTS boards (
   id SERIAL PRIMARY KEY,
   slug TEXT UNIQUE NOT NULL,
-  access_code VARCHAR(4),
+  access_code VARCHAR(16),
   person_a_name TEXT NOT NULL,
   city_a_name TEXT NOT NULL,
   city_a_tz TEXT NOT NULL,

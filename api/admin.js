@@ -2,9 +2,10 @@ import {
   ensureSchema,
   getQueryParams,
   getSql,
-  isValidAccessCode,
+  isValidLoginAccessCode,
   isValidSlug,
   isValidTimeZone,
+  normalizeAccessCode,
   normalizeSlug,
   parseJsonBody,
   sendJson,
@@ -32,7 +33,7 @@ function validateBoardPayload(body, { requireSlug = true } = {}) {
   const lonB = body.city_b_lon !== undefined ? Number(body.city_b_lon) : -76.532;
 
   const rawSlug = typeof body.slug === 'string' ? normalizeSlug(body.slug) : '';
-  const accessCode = typeof body.access_code === 'string' ? body.access_code.trim() : '';
+  const accessCode = normalizeAccessCode(body.access_code);
 
   if (requireSlug) {
     if (!rawSlug || rawSlug === 'default' || !isValidSlug(rawSlug)) {
@@ -44,8 +45,8 @@ function validateBoardPayload(body, { requireSlug = true } = {}) {
     errors.push('El enlace (slug) no tiene un formato válido o usa una palabra reservada.');
   }
 
-  if (!isValidAccessCode(accessCode)) {
-    errors.push('El código de acceso debe tener exactamente 4 dígitos numéricos.');
+  if (!isValidLoginAccessCode(accessCode)) {
+    errors.push('El código debe tener 2 letras y 4 números (ej. AB1234).');
   }
 
   if (!personA || personA.length > 60) errors.push('El nombre de Persona A es obligatorio (máx. 60 caracteres).');

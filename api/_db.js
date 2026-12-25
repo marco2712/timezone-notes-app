@@ -48,8 +48,28 @@ export function isValidSlug(slug) {
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug);
 }
 
+export function normalizeAccessCode(raw = '') {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * Código estándar para nuevas parejas: exactamente 2 letras (A-Z) + 4 números (0-9), ej. CA2412.
+ */
 export function isValidAccessCode(code) {
-  return typeof code === 'string' && /^\d{4}$/.test(code.trim());
+  const norm = normalizeAccessCode(code);
+  return /^[A-Z]{2}\d{4}$/.test(norm);
+}
+
+/**
+ * Para iniciar sesión aceptamos tanto el formato actual (2 letras + 4 números)
+ * como códigos heredados de 4 dígitos para no bloquear parejas ya activas.
+ */
+export function isValidLoginAccessCode(code) {
+  const norm = normalizeAccessCode(code);
+  return /^(?:[A-Z]{2}\d{4}|\d{4})$/.test(norm);
 }
 
 export function getQueryParams(req) {
@@ -74,7 +94,7 @@ export async function ensureSchema(sql) {
     CREATE TABLE IF NOT EXISTS boards (
       id SERIAL PRIMARY KEY,
       slug TEXT UNIQUE NOT NULL,
-      access_code VARCHAR(4),
+      access_code VARCHAR(16),
       person_a_name TEXT NOT NULL,
       city_a_name TEXT NOT NULL,
       city_a_tz TEXT NOT NULL,
@@ -90,8 +110,8 @@ export async function ensureSchema(sql) {
     )
   `;
 
-  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS access_code VARCHAR(4)`;
-  // Permitir que distintas parejas elijan cualquier código de 4 dígitos sin filtrar cuáles existen
+  await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS access_code VARCHAR(16)`;
+  await sql`ALTER TABLE boards ALTER COLUMN access_code TYPE VARCHAR(16)`;
   await sql`DROP INDEX IF EXISTS idx_boards_access_code_unique`;
   await sql`ALTER TABLE boards DROP CONSTRAINT IF EXISTS boards_access_code_key`;
   await sql`

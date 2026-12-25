@@ -3,8 +3,10 @@ import {
   getQueryParams,
   getSql,
   isValidAccessCode,
+  isValidLoginAccessCode,
   isValidSlug,
   isValidTimeZone,
+  normalizeAccessCode,
   normalizeSlug,
   parseJsonBody,
   sendJson,
@@ -13,17 +15,11 @@ import { createBoardToken, isAuthorizedForBoard } from './_boardAuth.js';
 
 function toPublicBoard(row) {
   if (!row) return null;
-  const { access_code: _hidden, ...publicFields } = row;
-  return publicFields;
-}
-
-function normalizePersonName(raw = '') {
-  return String(raw)
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ');
+  const { access_code: rawCode, ...publicFields } = row;
+  return {
+    ...publicFields,
+    needs_code_upgrade: !isValidAccessCode(rawCode),
+  };
 }
 
 async function generateUniqueSlug(sql, personA, personB, accessCode) {
@@ -145,26 +141,17 @@ export default async function handler(req, res) {
 
     const action = typeof body.action === 'string' ? body.action.trim() : 'create';
 
-    // Ingresar a una pareja existente:
-    // - Con enlace compartido (slug): verifica estrictamente el código de 4 dígitos de ese espacio
-    // - Desde el inicio (sin slug): verifica nombre + código de 4 dígitos (sin exponer códigos existentes)
+    // Ingresar a una pareja existente mediante código (2 letras + 4 números, o 4 dígitos heredados)
     if (action === 'enter') {
-      const code = typeof body.access_code === 'string' ? body.access_code.trim() : '';
+      const code = normalizeAccessCode(body.access_code);
       const targetSlug =
         typeof body.slug === 'string' && body.slug.trim()
           ? normalizeSlug(body.slug)
           : '';
-      const inputName = typeof body.name === 'string' ? normalizePersonName(body.name) : '';
 
-      if (!isValidAccessCode(code)) {
+      if (!isValidLoginAccessCode(code)) {
         return sendJson(res, 400, {
-          error: 'El código debe tener exactamente 4 dígitos numéricos.',
-        });
-      }
-
-      if (!targetSlug && !inputName) {
-        return sendJson(res, 400, {
-          error: 'Escribe tu nombre y tu código de 4 dígitos.',
+          error: 'El código debe tener 2 letras y 4 números (ej. AB1234).',
         });
       }
 
@@ -173,7 +160,6 @@ export default async function handler(req, res) {
         await ensureSchema(sql);
 
         let matchedBoard = null;
-        let matchedSide = null;
 
         if (targetSlug) {
           const slugRows = await sql`
@@ -192,7 +178,7 @@ export default async function handler(req, res) {
               notFound: true,
             });
           }
-          if (String(slugRows[0].access_code ?? '').trim() === code) {
+          if (normalizeAccessCode(slugRows[0].access_code) === code) {
             matchedBoard = slugRows[0];
           }
         } else {
@@ -203,28 +189,18 @@ export default async function handler(req, res) {
               person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
               created_at, updated_at
             FROM boards
-            WHERE TRIM(COALESCE(access_code, '')) = ${code}
+            WHERE UPPER(TRIM(COALESCE(access_code, ''))) = ${code}
             ORDER BY updated_at DESC, id DESC
+            LIMIT 1
           `;
-          for (const row of codeRows) {
-            if (normalizePersonName(row.person_a_name) === inputName) {
-              matchedBoard = row;
-              matchedSide = 'a';
-              break;
-            }
-            if (normalizePersonName(row.person_b_name) === inputName) {
-              matchedBoard = row;
-              matchedSide = 'b';
-              break;
-            }
+          if (codeRows.length > 0) {
+            matchedBoard = codeRows[0];
           }
         }
 
         if (!matchedBoard) {
           return sendJson(res, 401, {
-            error: targetSlug
-              ? 'Código de 4 dígitos incorrecto.'
-              : 'Nombre o código de 4 dígitos incorrecto.',
+            error: 'Código de acceso incorrecto.',
           });
         }
 
@@ -248,7 +224,6 @@ export default async function handler(req, res) {
         return sendJson(res, 200, {
           slug: matchedBoard.slug,
           board: toPublicBoard(matchedBoard),
-          matchedSide,
           latestNote: recentNotes[0] || null,
           recentNotes,
           recentEmojis,
@@ -262,7 +237,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // Crear nueva pareja con 2 nombres y código de 4 dígitos (ubicación automática por geolocalización)
+    // Crear nueva pareja con 2 nombres y código (2 letras + 4 números)
     if (action === 'create') {
       const personA = typeof body.person_a_name === 'string' ? body.person_a_name.trim() : '';
       const cityA = typeof body.city_a_name === 'string' ? body.city_a_name.trim() : '';
@@ -276,7 +251,7 @@ export default async function handler(req, res) {
       const latB = body.city_b_lat !== undefined && body.city_b_lat !== null ? Number(body.city_b_lat) : 0;
       const lonB = body.city_b_lon !== undefined && body.city_b_lon !== null ? Number(body.city_b_lon) : 0;
 
-      const code = typeof body.access_code === 'string' ? body.access_code.trim() : '';
+      const code = normalizeAccessCode(body.access_code);
 
       if (!personA || personA.length > 60) {
         return sendJson(res, 400, { error: 'Escribe el nombre de la primera persona (máx. 60 caracteres).' });
@@ -297,14 +272,23 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { error: 'Coordenadas inválidas para la segunda ciudad.' });
       }
       if (!isValidAccessCode(code)) {
-        return sendJson(res, 400, { error: 'Elige un código de exactamente 4 dígitos numéricos.' });
+        return sendJson(res, 400, { error: 'El código debe tener 2 letras y 4 números (ej. AB1234).' });
       }
 
       try {
         const sql = getSql();
         await ensureSchema(sql);
 
-        const slug = await generateUniqueSlug(sql, personA, personB, code);
+        const existingCode = await sql`
+          SELECT id FROM boards WHERE UPPER(TRIM(COALESCE(access_code, ''))) = ${code} LIMIT 1
+        `;
+        if (existingCode.length > 0) {
+          return sendJson(res, 409, {
+            error: 'Por favor, selecciona otro código.',
+          });
+        }
+
+        const slug = await generateUniqueSlug(sql, personA, personB, code.toLowerCase());
 
         const inserted = await sql`
           INSERT INTO boards (
@@ -391,6 +375,84 @@ export default async function handler(req, res) {
         console.error('POST /api/board send_emoji error:', error);
         return sendJson(res, 500, {
           error: error.message || 'No se pudo enviar el emoji.',
+        });
+      }
+    }
+
+    // Actualizar código heredado (4 dígitos) o cambiarlo al nuevo formato (2 letras + 4 números)
+    if (action === 'upgrade_code') {
+      const targetSlug =
+        typeof body.slug === 'string' && body.slug.trim()
+          ? normalizeSlug(body.slug)
+          : '';
+      const newCode = normalizeAccessCode(body.access_code);
+
+      if (!targetSlug) {
+        return sendJson(res, 404, { error: 'Espacio no encontrado.', notFound: true });
+      }
+      if (!isValidAccessCode(newCode)) {
+        return sendJson(res, 400, {
+          error: 'El código debe tener 2 letras y 4 números (ej. SM2412).',
+        });
+      }
+
+      try {
+        const sql = getSql();
+        await ensureSchema(sql);
+
+        const boards = await sql`
+          SELECT
+            id, slug, access_code,
+            person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
+            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
+            created_at, updated_at
+          FROM boards
+          WHERE LOWER(TRIM(slug)) = ${targetSlug}
+          LIMIT 1
+        `;
+        const board = boards[0];
+        if (!board) {
+          return sendJson(res, 404, { error: 'Espacio no encontrado.', notFound: true });
+        }
+        if (!isAuthorizedForBoard(req, board)) {
+          return sendJson(res, 401, {
+            error: 'Se requiere el código de acceso para actualizar este espacio.',
+            requiresAuth: true,
+          });
+        }
+
+        const existingCode = await sql`
+          SELECT id FROM boards
+          WHERE UPPER(TRIM(COALESCE(access_code, ''))) = ${newCode}
+            AND id <> ${board.id}
+          LIMIT 1
+        `;
+        if (existingCode.length > 0) {
+          return sendJson(res, 409, {
+            error: 'Por favor, selecciona otro código.',
+          });
+        }
+
+        const updated = await sql`
+          UPDATE boards
+          SET access_code = ${newCode}, updated_at = NOW()
+          WHERE id = ${board.id}
+          RETURNING
+            id, slug, access_code,
+            person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
+            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
+            created_at, updated_at
+        `;
+
+        const boardToken = createBoardToken(updated[0]);
+        return sendJson(res, 200, {
+          board: toPublicBoard(updated[0]),
+          boardToken,
+        });
+      } catch (error) {
+        console.error('POST /api/board upgrade_code error:', error);
+        return sendJson(res, 500, {
+          error: error.message || 'No se pudo actualizar el código.',
         });
       }
     }
@@ -555,13 +617,13 @@ export default async function handler(req, res) {
           updated_at = NOW()
         WHERE id = ${current.id}
         RETURNING
-          id, slug,
+          id, slug, access_code,
           person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
           person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
           created_at, updated_at
       `;
 
-      return sendJson(res, 200, { config: updated[0] });
+      return sendJson(res, 200, { config: toPublicBoard(updated[0]) });
     } catch (error) {
       console.error('PUT /api/board error:', error);
       return sendJson(res, 500, {
