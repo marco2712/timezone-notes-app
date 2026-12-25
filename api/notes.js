@@ -58,7 +58,7 @@ export default async function handler(req, res) {
     await ensureSchema(sql);
 
     const boards = await sql`
-      SELECT id, slug, access_code FROM boards WHERE slug = ${slug} LIMIT 1
+      SELECT id, slug, access_code FROM boards WHERE LOWER(TRIM(slug)) = ${slug} LIMIT 1
     `;
     const board = boards[0];
     if (!board) {

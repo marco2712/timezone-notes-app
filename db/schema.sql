@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS boards (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_boards_access_code_unique
+CREATE INDEX IF NOT EXISTS idx_boards_access_code
   ON boards (access_code)
   WHERE access_code IS NOT NULL;
 

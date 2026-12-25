@@ -122,6 +122,7 @@ export function PinCodeInput({
           }}
           type="text"
           inputMode="numeric"
+          enterKeyHint={idx === 3 ? 'go' : 'next'}
           autoComplete="one-time-code"
           pattern="[0-9]*"
           maxLength={4}
@@ -154,7 +155,8 @@ export default function WelcomeScreen({
   // 'enter' (por defecto) | 'create' | 'created' (compartir link con la pareja)
   const [mode, setMode] = useState(initialMode === 'create' ? 'create' : 'enter');
 
-  // Estado para ingresar con código de 4 dígitos
+  // Estado para ingresar con nombre + código de 4 dígitos
+  const [enterName, setEnterName] = useState('');
   const [enterCode, setEnterCode] = useState('');
   const [entering, setEntering] = useState(false);
   const [enterError, setEnterError] = useState('');
@@ -189,6 +191,11 @@ export default function WelcomeScreen({
     e.preventDefault();
     if (entering) return;
 
+    const cleanName = enterName.trim();
+    if (!cleanName) {
+      setEnterError(t.errEnterName);
+      return;
+    }
     if (!/^\d{4}$/.test(enterCode)) {
       setEnterError(t.errEnterPin4);
       return;
@@ -203,6 +210,7 @@ export default function WelcomeScreen({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'enter',
+          name: cleanName,
           access_code: enterCode,
         }),
       });
@@ -211,8 +219,8 @@ export default function WelcomeScreen({
         throw new Error(t.errBoardApiOffline);
       }
       const data = await response.json();
-      if (response.status === 404) {
-        throw new Error(t.errCodeNotFound);
+      if (response.status === 401 || response.status === 404) {
+        throw new Error(t.errInvalidCredentials);
       }
       if (!response.ok || !data.slug) {
         throw new Error(t.errVerifyCode);
@@ -221,6 +229,7 @@ export default function WelcomeScreen({
         board: data.board || null,
         latestNote: data.latestNote ?? null,
         recentEmojis: Array.isArray(data.recentEmojis) ? data.recentEmojis : [],
+        chosenSide: data.matchedSide || null,
       });
     } catch (err) {
       setEnterError(err.message || t.errVerifyCode);
@@ -391,21 +400,33 @@ export default function WelcomeScreen({
                 </p>
               </div>
 
-              <PinCodeInput
-                value={enterCode}
-                onChange={setEnterCode}
-                isDark={isDark}
-                lang={lang}
-                autoFocus
-                disabled={entering}
-              />
+              <div className="space-y-4">
+                <input
+                  type="text"
+                  required
+                  maxLength={60}
+                  autoFocus
+                  value={enterName}
+                  onChange={(e) => setEnterName(e.target.value)}
+                  placeholder={t.enterNamePlaceholder}
+                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm text-center focus:outline-none transition-colors ${inputClass}`}
+                />
+
+                <PinCodeInput
+                  value={enterCode}
+                  onChange={setEnterCode}
+                  isDark={isDark}
+                  lang={lang}
+                  disabled={entering}
+                />
+              </div>
 
               {enterError && <p className="text-xs text-red-500">{enterError}</p>}
 
               <div className="space-y-4">
                 <button
                   type="submit"
-                  disabled={enterCode.length !== 4 || entering}
+                  disabled={!enterName.trim() || enterCode.length !== 4 || entering}
                   className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm disabled:opacity-40 transition-colors ${primaryBtnClass}`}
                 >
                   {entering ? (

@@ -167,11 +167,8 @@ export default async function handler(req, res) {
       });
     } catch (error) {
       if (error?.code === '23505') {
-        const isCodeConflict = String(error?.constraint || error?.detail || '').includes('access_code');
         return sendJson(res, 409, {
-          error: isCodeConflict
-            ? `El código "${validated.data.access_code}" ya está en uso por otra pareja.`
-            : `Ya existe una pareja con el enlace "/${validated.data.slug}". Elige otro.`,
+          error: `Ya existe una pareja con el enlace "/${validated.data.slug}". Elige otro.`,
         });
       }
       console.error('POST /api/admin create_board error:', error);
@@ -338,11 +335,8 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { board: updated[0] });
     } catch (error) {
       if (error?.code === '23505') {
-        const isCodeConflict = String(error?.constraint || error?.detail || '').includes('access_code');
         return sendJson(res, 409, {
-          error: isCodeConflict
-            ? `El código "${validated.data.access_code}" ya está en uso por otra pareja.`
-            : `Ya existe otra pareja con el enlace "/${validated.data.slug}".`,
+          error: `Ya existe otra pareja con el enlace "/${validated.data.slug}".`,
         });
       }
       console.error('PUT /api/admin error:', error);

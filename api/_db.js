@@ -91,8 +91,11 @@ export async function ensureSchema(sql) {
   `;
 
   await sql`ALTER TABLE boards ADD COLUMN IF NOT EXISTS access_code VARCHAR(4)`;
+  // Permitir que distintas parejas elijan cualquier código de 4 dígitos sin filtrar cuáles existen
+  await sql`DROP INDEX IF EXISTS idx_boards_access_code_unique`;
+  await sql`ALTER TABLE boards DROP CONSTRAINT IF EXISTS boards_access_code_key`;
   await sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_boards_access_code_unique
+    CREATE INDEX IF NOT EXISTS idx_boards_access_code
     ON boards (access_code)
     WHERE access_code IS NOT NULL
   `;

@@ -17,6 +17,15 @@ function toPublicBoard(row) {
   return publicFields;
 }
 
+function normalizePersonName(raw = '') {
+  return String(raw)
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
 async function generateUniqueSlug(sql, personA, personB, accessCode) {
   let base = normalizeSlug(`${personA}-${personB}`);
   if (!base || !isValidSlug(base) || base === 'default') {
@@ -76,7 +85,7 @@ export default async function handler(req, res) {
           created_at,
           updated_at
         FROM boards
-        WHERE slug = ${slug}
+        WHERE LOWER(TRIM(slug)) = ${slug}
         LIMIT 1
       `;
 
@@ -136,13 +145,16 @@ export default async function handler(req, res) {
 
     const action = typeof body.action === 'string' ? body.action.trim() : 'create';
 
-    // Ingresar a una pareja existente mediante código de 4 dígitos
+    // Ingresar a una pareja existente:
+    // - Con enlace compartido (slug): verifica estrictamente el código de 4 dígitos de ese espacio
+    // - Desde el inicio (sin slug): verifica nombre + código de 4 dígitos (sin exponer códigos existentes)
     if (action === 'enter') {
       const code = typeof body.access_code === 'string' ? body.access_code.trim() : '';
       const targetSlug =
         typeof body.slug === 'string' && body.slug.trim()
           ? normalizeSlug(body.slug)
           : '';
+      const inputName = typeof body.name === 'string' ? normalizePersonName(body.name) : '';
 
       if (!isValidAccessCode(code)) {
         return sendJson(res, 400, {
@@ -150,79 +162,76 @@ export default async function handler(req, res) {
         });
       }
 
+      if (!targetSlug && !inputName) {
+        return sendJson(res, 400, {
+          error: 'Escribe tu nombre y tu código de 4 dígitos.',
+        });
+      }
+
       try {
         const sql = getSql();
         await ensureSchema(sql);
 
+        let matchedBoard = null;
+        let matchedSide = null;
+
         if (targetSlug) {
-          const rows = await sql`
+          const slugRows = await sql`
             SELECT
               id, slug, access_code,
               person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
               person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
               created_at, updated_at
             FROM boards
-            WHERE slug = ${targetSlug}
+            WHERE LOWER(TRIM(slug)) = ${targetSlug}
             LIMIT 1
           `;
-          if (rows.length === 0) {
+          if (slugRows.length === 0) {
             return sendJson(res, 404, {
               error: 'Espacio no encontrado.',
               notFound: true,
             });
           }
-          const storedCode = String(rows[0].access_code ?? '').trim();
-          if (!storedCode || storedCode !== code) {
-            return sendJson(res, 401, {
-              error: 'Código de 4 dígitos incorrecto.',
-            });
+          if (String(slugRows[0].access_code ?? '').trim() === code) {
+            matchedBoard = slugRows[0];
           }
-          const recentNotes = await sql`
-            SELECT id, board_id, author_name, content, created_at
-            FROM notes
-            WHERE board_id = ${rows[0].id}
-            ORDER BY created_at DESC, id DESC
-            LIMIT 5
+        } else {
+          const codeRows = await sql`
+            SELECT
+              id, slug, access_code,
+              person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
+              person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
+              created_at, updated_at
+            FROM boards
+            WHERE TRIM(COALESCE(access_code, '')) = ${code}
+            ORDER BY updated_at DESC, id DESC
           `;
-          const recentEmojis = await sql`
-            SELECT id, board_id, sender_side, sender_name, emoji, created_at
-            FROM emoji_bursts
-            WHERE board_id = ${rows[0].id}
-            ORDER BY id DESC
-            LIMIT 10
-          `;
-          const boardToken = createBoardToken(rows[0]);
-          return sendJson(res, 200, {
-            slug: rows[0].slug,
-            board: toPublicBoard(rows[0]),
-            latestNote: recentNotes[0] || null,
-            recentNotes,
-            recentEmojis,
-            boardToken,
-          });
+          for (const row of codeRows) {
+            if (normalizePersonName(row.person_a_name) === inputName) {
+              matchedBoard = row;
+              matchedSide = 'a';
+              break;
+            }
+            if (normalizePersonName(row.person_b_name) === inputName) {
+              matchedBoard = row;
+              matchedSide = 'b';
+              break;
+            }
+          }
         }
 
-        const rows = await sql`
-          SELECT
-            id, slug, access_code,
-            person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
-            person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
-            created_at, updated_at
-          FROM boards
-          WHERE TRIM(COALESCE(access_code, '')) = ${code}
-          LIMIT 1
-        `;
-
-        if (rows.length === 0) {
-          return sendJson(res, 404, {
-            error: 'No encontramos ninguna pareja con ese código de 4 dígitos.',
+        if (!matchedBoard) {
+          return sendJson(res, 401, {
+            error: targetSlug
+              ? 'Código de 4 dígitos incorrecto.'
+              : 'Nombre o código de 4 dígitos incorrecto.',
           });
         }
 
         const recentNotes = await sql`
           SELECT id, board_id, author_name, content, created_at
           FROM notes
-          WHERE board_id = ${rows[0].id}
+          WHERE board_id = ${matchedBoard.id}
           ORDER BY created_at DESC, id DESC
           LIMIT 5
         `;
@@ -230,15 +239,16 @@ export default async function handler(req, res) {
         const recentEmojis = await sql`
           SELECT id, board_id, sender_side, sender_name, emoji, created_at
           FROM emoji_bursts
-          WHERE board_id = ${rows[0].id}
+          WHERE board_id = ${matchedBoard.id}
           ORDER BY id DESC
           LIMIT 10
         `;
 
-        const boardToken = createBoardToken(rows[0]);
+        const boardToken = createBoardToken(matchedBoard);
         return sendJson(res, 200, {
-          slug: rows[0].slug,
-          board: toPublicBoard(rows[0]),
+          slug: matchedBoard.slug,
+          board: toPublicBoard(matchedBoard),
+          matchedSide,
           latestNote: recentNotes[0] || null,
           recentNotes,
           recentEmojis,
@@ -294,15 +304,6 @@ export default async function handler(req, res) {
         const sql = getSql();
         await ensureSchema(sql);
 
-        const existingCode = await sql`
-          SELECT id FROM boards WHERE access_code = ${code} LIMIT 1
-        `;
-        if (existingCode.length > 0) {
-          return sendJson(res, 409, {
-            error: 'Ese código de 4 dígitos ya está en uso. Prueba con otro código.',
-          });
-        }
-
         const slug = await generateUniqueSlug(sql, personA, personB, code);
 
         const inserted = await sql`
@@ -330,11 +331,6 @@ export default async function handler(req, res) {
           boardToken,
         });
       } catch (error) {
-        if (error?.code === '23505') {
-          return sendJson(res, 409, {
-            error: 'Ese código de 4 dígitos ya está en uso. Prueba con otro código.',
-          });
-        }
         console.error('POST /api/board create error:', error);
         return sendJson(res, 500, {
           error: error.message || 'No se pudo crear la pareja.',
@@ -367,7 +363,7 @@ export default async function handler(req, res) {
         const boards = await sql`
           SELECT id, slug, access_code, person_a_name, person_b_name
           FROM boards
-          WHERE slug = ${targetSlug}
+          WHERE LOWER(TRIM(slug)) = ${targetSlug}
           LIMIT 1
         `;
         const board = boards[0];
@@ -511,7 +507,7 @@ export default async function handler(req, res) {
           person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
           person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
         FROM boards
-        WHERE slug = ${slug}
+        WHERE LOWER(TRIM(slug)) = ${slug}
         LIMIT 1
       `;
 

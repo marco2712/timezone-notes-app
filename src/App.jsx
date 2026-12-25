@@ -240,6 +240,7 @@ function CoupleBoard({
   lang,
   locale,
   onNavigate,
+  onEnterBoard,
   onCreateNewCouple,
   onLeaveBoard,
 }) {
@@ -617,10 +618,22 @@ function CoupleBoard({
       if (!response.ok || !data.boardToken) {
         throw new Error(t.errVerifyCode);
       }
-      saveBoardToken(boardSlug, data.boardToken);
-      saveRememberedBoardSlug(boardSlug);
+      const resolvedSlug = normalizeClientSlug(data.slug || boardSlug);
+      saveBoardToken(resolvedSlug, data.boardToken);
+      saveRememberedBoardSlug(resolvedSlug);
       setUnlockCode('');
       setRequiresAuth(false);
+
+      // Si el PIN pertenece a otra pareja activa, redirigir directamente a esa pareja
+      if (resolvedSlug !== boardSlug && onEnterBoard) {
+        onEnterBoard(resolvedSlug, data.boardToken, {
+          board: data.board || null,
+          latestNote: data.latestNote ?? null,
+          recentEmojis: Array.isArray(data.recentEmojis) ? data.recentEmojis : [],
+        });
+        return;
+      }
+
       if (data.board) {
         fetchSeqRef.current += 1;
         setConfig(data.board);
@@ -1290,6 +1303,7 @@ export default function App() {
           lang={langInfo.lang}
           locale={langInfo.locale}
           onNavigate={navigate}
+          onEnterBoard={handleEnterBoard}
           onCreateNewCouple={handleCreateNewCouple}
           onLeaveBoard={() => handleLeaveBoard(route.slug)}
         />
