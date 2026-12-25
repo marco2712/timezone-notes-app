@@ -1,4 +1,4 @@
-import { getTranslations } from './i18n.js';
+import { getLocaleForLang, getTranslations } from './i18n.js';
 
 const RAD = Math.PI / 180;
 const DAY_MS = 1000 * 60 * 60 * 24;
@@ -159,4 +159,94 @@ export function buildLitMoonPath(phase, cx = 50, cy = 50, r = 44) {
     `A ${rx.toFixed(2)} ${r} 0 0 ${innerSweep} ${cx} ${cy - r}`,
     'Z',
   ].join(' ');
+}
+
+/**
+ * Genera los próximos `count` días (por defecto 30 = un ciclo lunar completo)
+ * a partir de `baseIsoDate` ("YYYY-MM-DD") con fase, iluminación y fechas localizadas.
+ */
+export function getLunarCycleDays(baseIsoDate, count = 30, lang = 'es', locale = null) {
+  const safeLocale = locale || getLocaleForLang(lang);
+  const startUtc =
+    typeof baseIsoDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(baseIsoDate)
+      ? new Date(`${baseIsoDate}T12:00:00Z`)
+      : new Date();
+
+  const days = [];
+  for (let offset = 0; offset < count; offset++) {
+    const dt = new Date(startUtc.getTime() + offset * DAY_MS);
+    const isoDate = dt.toISOString().slice(0, 10);
+    const illum = getMoonIllumination(dt, lang);
+
+    const weekdayRaw = new Intl.DateTimeFormat(safeLocale, {
+      timeZone: 'UTC',
+      weekday: 'short',
+    }).format(dt);
+    const monthRaw = new Intl.DateTimeFormat(safeLocale, {
+      timeZone: 'UTC',
+      month: 'short',
+    }).format(dt);
+    const shortDateRaw = new Intl.DateTimeFormat(safeLocale, {
+      timeZone: 'UTC',
+      day: 'numeric',
+      month: 'short',
+    }).format(dt);
+
+    days.push({
+      offset,
+      isoDate,
+      dayNumber: dt.getUTCDate(),
+      weekdayShort: weekdayRaw.replace(/\.$/, ''),
+      monthShort: monthRaw.replace(/\.$/, ''),
+      shortDateLabel: shortDateRaw,
+      ...illum,
+      milestone: null,
+    });
+  }
+
+  // Marcar el día más cercano a cada uno de los 4 hitos principales del ciclo
+  const targets = [
+    { key: 'new', value: 0 },
+    { key: 'firstQuarter', value: 0.25 },
+    { key: 'full', value: 0.5 },
+    { key: 'lastQuarter', value: 0.75 },
+  ];
+
+  for (const target of targets) {
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    days.forEach((day, idx) => {
+      let diff = Math.abs(day.phase - target.value);
+      if (diff > 0.5) diff = 1 - diff;
+      if (diff < bestDist) {
+        bestDist = diff;
+        bestIdx = idx;
+      }
+    });
+    if (bestIdx >= 0 && bestDist < 0.04) {
+      days[bestIdx].milestone = target.key;
+    }
+  }
+
+  return days;
+}
+
+/**
+ * Devuelve la próxima luna llena dentro del ciclo de 30 días.
+ */
+export function findNextFullMoon(cycleDays = []) {
+  if (!Array.isArray(cycleDays) || cycleDays.length === 0) return null;
+  const milestoneFull = cycleDays.find((d) => d.milestone === 'full');
+  if (milestoneFull) return milestoneFull;
+
+  let best = cycleDays[0];
+  let bestDist = Math.abs(best.phase - 0.5);
+  for (const d of cycleDays) {
+    const dist = Math.abs(d.phase - 0.5);
+    if (dist < bestDist) {
+      best = d;
+      bestDist = dist;
+    }
+  }
+  return best;
 }

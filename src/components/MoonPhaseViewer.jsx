@@ -1,18 +1,20 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 import { X } from 'lucide-react';
 import { formatTemplate, getTranslations } from '../utils/i18n.js';
 import {
   buildLitMoonPath,
+  findNextFullMoon,
   getHemisphereOrientation,
+  getLunarCycleDays,
   getMoonIllumination,
 } from '../utils/moon.js';
 
 // Caché en memoria en el cliente para evitar llamadas repetidas
 const clientMoonCache = new Map();
 
-function MoonFallbackSvg({ phase, orientation, isDark, ariaLabel }) {
+function MoonFallbackSvg({ phase, orientation, isDark, ariaLabel, compact = false }) {
   const clipId = useId();
   const litPath = buildLitMoonPath(phase, 50, 50, 44);
   const isSouthUp = orientation === 'south-up';
@@ -50,15 +52,16 @@ function MoonFallbackSvg({ phase, orientation, isDark, ariaLabel }) {
         {litPath && (
           <g clipPath={`url(#${clipId})`}>
             <path d={litPath} fill={`url(#${clipId}-lit)`} />
-            {/* Cráteres sutiles visibles sobre la superficie iluminada */}
-            <g fill="#B9B19C" fillOpacity="0.22">
-              <circle cx="37" cy="34" r="6.5" />
-              <circle cx="63" cy="40" r="9" />
-              <circle cx="53" cy="64" r="7.5" />
-              <circle cx="34" cy="58" r="4.5" />
-              <circle cx="67" cy="63" r="4" />
-              <circle cx="48" cy="25" r="3.5" />
-            </g>
+            {!compact && (
+              <g fill="#B9B19C" fillOpacity="0.22">
+                <circle cx="37" cy="34" r="6.5" />
+                <circle cx="63" cy="40" r="9" />
+                <circle cx="53" cy="64" r="7.5" />
+                <circle cx="34" cy="58" r="4.5" />
+                <circle cx="67" cy="63" r="4" />
+                <circle cx="48" cy="25" r="3.5" />
+              </g>
+            )}
           </g>
         )}
       </g>
@@ -70,31 +73,45 @@ function MoonFallbackSvg({ phase, orientation, isDark, ariaLabel }) {
         r="44"
         fill="none"
         stroke="#FFFFFF"
-        strokeOpacity="0.12"
-        strokeWidth="1"
+        strokeOpacity="0.16"
+        strokeWidth={compact ? '2' : '1'}
       />
     </svg>
   );
 }
 
 function MoonExpandedModal({
+  date,
+  lang,
   showRemoteImage,
   moonImage,
   onImageError,
-  moonInfo,
   orientation,
-  isDark,
   t,
   onClose,
 }) {
   const overlayRef = useRef(null);
   const cardRef = useRef(null);
   const moonDiscRef = useRef(null);
+  const itemRefs = useRef([]);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
+  const [selectedOffset, setSelectedOffset] = useState(0);
+
+  const cycleDays = useMemo(() => getLunarCycleDays(date, 30, lang), [date, lang]);
+  const selectedDay = cycleDays[selectedOffset] || cycleDays[0];
+  const nextFullMoon = useMemo(() => findNextFullMoon(cycleDays), [cycleDays]);
+
+  // Animación de entrada UNA SOLA VEZ al abrirse el modal
   useEffect(() => {
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current?.();
+      } else if (e.key === 'ArrowRight') {
+        setSelectedOffset((prev) => Math.min(29, prev + 1));
+      } else if (e.key === 'ArrowLeft') {
+        setSelectedOffset((prev) => Math.max(0, prev - 1));
       }
     }
     const prevOverflow = document.body.style.overflow;
@@ -106,21 +123,21 @@ function MoonExpandedModal({
         gsap.fromTo(
           overlayRef.current,
           { opacity: 0 },
-          { opacity: 1, duration: 0.25, ease: 'power2.out' }
+          { opacity: 1, duration: 0.22, ease: 'power2.out' }
         );
       }
       if (cardRef.current) {
         gsap.fromTo(
           cardRef.current,
-          { scale: 0.9, opacity: 0, y: 12 },
-          { scale: 1, opacity: 1, y: 0, duration: 0.35, ease: 'back.out(1.4)' }
+          { scale: 0.92, opacity: 0, y: 10 },
+          { scale: 1, opacity: 1, y: 0, duration: 0.3, ease: 'power3.out' }
         );
       }
       if (moonDiscRef.current) {
         gsap.fromTo(
           moonDiscRef.current,
-          { scale: 0.85 },
-          { scale: 1, duration: 0.45, ease: 'power3.out' }
+          { scale: 0.9 },
+          { scale: 1, duration: 0.38, ease: 'power3.out' }
         );
       }
     });
@@ -130,55 +147,92 @@ function MoonExpandedModal({
       document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
+  }, []);
+
+  // Centrar suavemente el día seleccionado en la barra horizontal estilo Apple Weather
+  useEffect(() => {
+    const el = itemRefs.current[selectedOffset];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
+  }, [selectedOffset]);
+
+  const showTodayPhoto = selectedOffset === 0 && showRemoteImage;
+
+  const nextFullLabel = nextFullMoon
+    ? nextFullMoon.offset === 0
+      ? t.today
+      : nextFullMoon.offset === 1
+      ? `${t.inOneDay} · ${nextFullMoon.shortDateLabel}`
+      : `${formatTemplate(t.inDays, { days: nextFullMoon.offset })} · ${nextFullMoon.shortDateLabel}`
+    : '';
 
   const modalContent = (
     <div
       ref={overlayRef}
       role="dialog"
       aria-modal="true"
-      aria-label={`${t.moonPhaseLabel}: ${moonInfo.phaseName}`}
+      aria-label={`${t.moonPhaseLabel}: ${selectedDay.phaseName}`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-5 sm:p-8"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 sm:p-6"
     >
       <div
         ref={cardRef}
         onClick={(e) => e.stopPropagation()}
-        className={`relative w-full max-w-sm rounded-3xl border p-7 sm:p-9 text-center shadow-2xl ${
-          isDark
-            ? 'border-[#2B3759] bg-[#0F1629]/95 text-[#F4F3EE] shadow-black/70'
-            : 'border-[#334066]/40 bg-[#12192E]/95 text-[#F4F3EE] shadow-black/50'
-        }`}
+        className="relative w-full max-w-md rounded-3xl border border-[#2B3759] bg-[#0D1426]/95 p-5 sm:p-7 text-[#F4F3EE] shadow-2xl shadow-black/75 space-y-5"
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t.close}
-          title={t.close}
-          className="absolute top-4 right-4 w-9 h-9 rounded-full flex items-center justify-center text-[#9EB0DC] hover:text-white hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-300/40"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        {/* Cabecera del modal */}
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#8C9CC2]">
+            {t.moonPhaseLabel}
+          </p>
 
-        <div className="flex flex-col items-center gap-6 pt-2">
+          <div className="flex items-center gap-2">
+            {selectedOffset !== 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedOffset(0)}
+                className="rounded-full border border-indigo-300/30 bg-indigo-400/15 px-3 py-1 text-[11px] font-medium text-indigo-200 hover:bg-indigo-400/25 transition-colors"
+              >
+                {t.backToToday}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t.close}
+              title={t.close}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-[#9EB0DC] hover:text-white hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-300/40"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Luna grande interactiva */}
+        <div className="flex flex-col items-center text-center gap-4">
           <div
             ref={moonDiscRef}
-            className="relative w-56 h-56 sm:w-64 sm:h-64 rounded-full overflow-hidden ring-1 ring-white/20 bg-[#090D18]"
+            className="relative w-44 h-44 sm:w-52 sm:h-52 rounded-full overflow-hidden ring-1 ring-white/20 bg-[#090D18]"
             style={{
               boxShadow:
-                '0 0 60px 8px rgba(196, 212, 255, 0.22), 0 18px 40px rgba(0, 0, 0, 0.6)',
+                '0 0 56px 8px rgba(196, 212, 255, 0.2), 0 18px 40px rgba(0, 0, 0, 0.6)',
             }}
           >
-            {showRemoteImage ? (
+            {showTodayPhoto ? (
               <img
                 src={moonImage}
-                alt={`${t.moonPhaseLabel}: ${moonInfo.phaseName}`}
+                alt={`${t.moonPhaseLabel}: ${selectedDay.phaseName}`}
                 onError={onImageError}
                 className="w-full h-full object-cover scale-[1.18]"
               />
             ) : (
               <MoonFallbackSvg
-                phase={moonInfo.phase}
+                phase={selectedDay.phase}
                 orientation={orientation}
                 isDark
                 ariaLabel={t.moonPhaseAria}
@@ -186,20 +240,103 @@ function MoonExpandedModal({
             )}
           </div>
 
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#8C9CC2]">
-              {t.moonPhaseLabel}
-            </p>
+          <div className="space-y-1">
             <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#F7F6F1]">
-              {moonInfo.phaseName}
+              {selectedDay.phaseName}
             </h2>
-            <p className="text-xs sm:text-sm text-[#A5B4D8] tabular-clock pt-0.5">
-              {formatTemplate(t.moonIllumination, { percent: moonInfo.illuminationPercent })}
+            <p className="text-xs sm:text-sm text-[#A5B4D8] tabular-clock">
+              {selectedOffset === 0 ? t.today : selectedDay.shortDateLabel}
               {' · '}
-              {formatTemplate(t.lunarDay, { day: moonInfo.ageDays })}
+              {formatTemplate(t.moonIllumination, { percent: selectedDay.illuminationPercent })}
+              {' · '}
+              {formatTemplate(t.lunarDay, { day: selectedDay.ageDays })}
             </p>
           </div>
         </div>
+
+        {/* Barra horizontal de fases estilo Apple Weather */}
+        <div className="rounded-2xl border border-[#222D4C] bg-[#080D1B]/80 p-3.5 space-y-3">
+          <div className="flex items-center justify-between text-[11px] text-[#8C9CC2] px-1">
+            <span className="font-medium">{t.moonTimelineTitle}</span>
+            <span className="tabular-clock text-[#B5C4E8]">
+              {selectedDay.shortDateLabel}
+            </span>
+          </div>
+
+          {/* Tira deslizable de miniaturas lunares por día */}
+          <div className="flex items-stretch gap-1.5 overflow-x-auto pb-1.5 snap-x">
+            {cycleDays.map((day, idx) => {
+              const isSelected = idx === selectedOffset;
+              const isMilestone = Boolean(day.milestone);
+
+              return (
+                <button
+                  key={day.isoDate}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  onClick={() => setSelectedOffset(idx)}
+                  className={`snap-center shrink-0 w-14 rounded-xl py-2 px-1 flex flex-col items-center justify-between gap-1.5 border transition-colors ${
+                    isSelected
+                      ? 'border-indigo-300/60 bg-indigo-400/20 text-white'
+                      : 'border-transparent bg-white/[0.03] text-[#96A5CB] hover:bg-white/[0.08] hover:text-white'
+                  }`}
+                >
+                  <span className="text-[10px] font-medium uppercase tracking-wide truncate max-w-full">
+                    {idx === 0 ? t.today : day.weekdayShort}
+                  </span>
+
+                  <div className="w-7 h-7 rounded-full overflow-hidden ring-1 ring-white/15 bg-[#090D18]">
+                    <MoonFallbackSvg
+                      phase={day.phase}
+                      orientation={orientation}
+                      isDark
+                      compact
+                      ariaLabel={day.phaseName}
+                    />
+                  </div>
+
+                  <div className="flex flex-col items-center leading-none gap-1">
+                    <span className="text-[11px] font-semibold tabular-clock">
+                      {day.dayNumber}
+                    </span>
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        isMilestone
+                          ? day.milestone === 'full'
+                            ? 'bg-amber-200'
+                            : 'bg-indigo-300'
+                          : 'bg-transparent'
+                      }`}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Deslizador suave tipo scrubber */}
+          <div className="px-1">
+            <input
+              type="range"
+              min={0}
+              max={cycleDays.length - 1}
+              value={selectedOffset}
+              onChange={(e) => setSelectedOffset(Number(e.target.value))}
+              aria-label={t.moonTimelineTitle}
+              className="w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-[#1E2A4A] accent-[#C6D5FF]"
+            />
+          </div>
+        </div>
+
+        {/* Dato inferior: Próxima luna llena */}
+        {nextFullLabel && (
+          <div className="flex items-center justify-between rounded-xl border border-[#202B48] bg-[#0A1020]/70 px-3.5 py-2.5 text-xs">
+            <span className="text-[#8C9CC2]">{t.nextFullMoon}</span>
+            <span className="font-medium text-[#E8ECF8] tabular-clock">{nextFullLabel}</span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -208,7 +345,7 @@ function MoonExpandedModal({
   return createPortal(modalContent, document.body);
 }
 
-export function MoonPhaseViewer({
+function MoonPhaseViewerBase({
   date,
   lat = 45.0703,
   lon = 7.6869,
@@ -226,6 +363,9 @@ export function MoonPhaseViewer({
   const [imageBroken, setImageBroken] = useState(false);
   const [loading, setLoading] = useState(() => !clientMoonCache.has(cacheKey));
   const [expanded, setExpanded] = useState(false);
+
+  const handleClose = useCallback(() => setExpanded(false), []);
+  const handleImageError = useCallback(() => setImageBroken(true), []);
 
   const moonInfo = useMemo(() => getMoonIllumination(date, lang), [date, lang]);
 
@@ -306,7 +446,7 @@ export function MoonPhaseViewer({
             <img
               src={moonImage}
               alt={`${t.moonPhaseLabel}: ${moonInfo.phaseName}`}
-              onError={() => setImageBroken(true)}
+              onError={handleImageError}
               className="w-full h-full object-cover scale-[1.18]"
             />
           ) : (
@@ -338,18 +478,19 @@ export function MoonPhaseViewer({
 
       {expanded && (
         <MoonExpandedModal
+          date={date}
+          lang={lang}
           showRemoteImage={showRemoteImage}
           moonImage={moonImage}
-          onImageError={() => setImageBroken(true)}
-          moonInfo={moonInfo}
+          onImageError={handleImageError}
           orientation={orientation}
-          isDark={isDark}
           t={t}
-          onClose={() => setExpanded(false)}
+          onClose={handleClose}
         />
       )}
     </>
   );
 }
 
+export const MoonPhaseViewer = memo(MoonPhaseViewerBase);
 export default MoonPhaseViewer;
