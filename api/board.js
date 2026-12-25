@@ -9,6 +9,13 @@ import {
   parseJsonBody,
   sendJson,
 } from './_db.js';
+import { createBoardToken, isAuthorizedForBoard } from './_boardAuth.js';
+
+function toPublicBoard(row) {
+  if (!row) return null;
+  const { access_code: _hidden, ...publicFields } = row;
+  return publicFields;
+}
 
 async function generateUniqueSlug(sql, personA, personB, accessCode) {
   let base = normalizeSlug(`${personA}-${personB}`);
@@ -55,6 +62,7 @@ export default async function handler(req, res) {
         SELECT
           id,
           slug,
+          access_code,
           person_a_name,
           city_a_name,
           city_a_tz,
@@ -80,6 +88,14 @@ export default async function handler(req, res) {
         });
       }
 
+      if (!isAuthorizedForBoard(req, board)) {
+        return sendJson(res, 401, {
+          error: 'Ingresa el código de 4 dígitos para acceder a este espacio.',
+          requiresAuth: true,
+          slug: board.slug,
+        });
+      }
+
       const recentNotes = await sql`
         SELECT id, board_id, author_name, content, created_at
         FROM notes
@@ -89,7 +105,7 @@ export default async function handler(req, res) {
       `;
 
       return sendJson(res, 200, {
-        config: board,
+        config: toPublicBoard(board),
         latestNote: recentNotes[0] || null,
         recentNotes,
       });
@@ -114,6 +130,11 @@ export default async function handler(req, res) {
     // Ingresar a una pareja existente mediante código de 4 dígitos
     if (action === 'enter') {
       const code = typeof body.access_code === 'string' ? body.access_code.trim() : '';
+      const targetSlug =
+        typeof body.slug === 'string' && body.slug.trim()
+          ? normalizeSlug(body.slug)
+          : '';
+
       if (!isValidAccessCode(code)) {
         return sendJson(res, 400, {
           error: 'El código debe tener exactamente 4 dígitos numéricos.',
@@ -124,9 +145,42 @@ export default async function handler(req, res) {
         const sql = getSql();
         await ensureSchema(sql);
 
+        if (targetSlug) {
+          if (targetSlug === 'default') {
+            return sendJson(res, 404, { error: 'Espacio no encontrado.', notFound: true });
+          }
+          const rows = await sql`
+            SELECT
+              id, slug, access_code,
+              person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
+              person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
+            FROM boards
+            WHERE slug = ${targetSlug}
+              AND slug <> 'default'
+            LIMIT 1
+          `;
+          if (rows.length === 0) {
+            return sendJson(res, 404, {
+              error: 'Espacio no encontrado.',
+              notFound: true,
+            });
+          }
+          if (rows[0].access_code !== code) {
+            return sendJson(res, 401, {
+              error: 'Código de 4 dígitos incorrecto.',
+            });
+          }
+          const boardToken = createBoardToken(rows[0]);
+          return sendJson(res, 200, {
+            slug: rows[0].slug,
+            board: toPublicBoard(rows[0]),
+            boardToken,
+          });
+        }
+
         const rows = await sql`
           SELECT
-            id, slug,
+            id, slug, access_code,
             person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
             person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
           FROM boards
@@ -141,9 +195,11 @@ export default async function handler(req, res) {
           });
         }
 
+        const boardToken = createBoardToken(rows[0]);
         return sendJson(res, 200, {
           slug: rows[0].slug,
-          board: rows[0],
+          board: toPublicBoard(rows[0]),
+          boardToken,
         });
       } catch (error) {
         console.error('POST /api/board enter error:', error);
@@ -218,15 +274,17 @@ export default async function handler(req, res) {
             ${personB}, ${cityB}, ${tzB}, ${Number(latB.toFixed(4))}, ${Number(lonB.toFixed(4))}
           )
           RETURNING
-            id, slug,
+            id, slug, access_code,
             person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
             person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon,
             created_at, updated_at
         `;
 
+        const boardToken = createBoardToken(inserted[0]);
         return sendJson(res, 201, {
           slug: inserted[0].slug,
-          board: inserted[0],
+          board: toPublicBoard(inserted[0]),
+          boardToken,
         });
       } catch (error) {
         if (error?.code === '23505') {
@@ -349,7 +407,7 @@ export default async function handler(req, res) {
 
       const existingRows = await sql`
         SELECT
-          id, slug,
+          id, slug, access_code,
           person_a_name, city_a_name, city_a_tz, city_a_lat, city_a_lon,
           person_b_name, city_b_name, city_b_tz, city_b_lat, city_b_lon
         FROM boards
@@ -362,6 +420,13 @@ export default async function handler(req, res) {
         return sendJson(res, 404, {
           error: `No encontramos el espacio "${slug}".`,
           notFound: true,
+        });
+      }
+
+      if (!isAuthorizedForBoard(req, current)) {
+        return sendJson(res, 401, {
+          error: 'Se requiere el código de acceso para modificar este espacio.',
+          requiresAuth: true,
         });
       }
 

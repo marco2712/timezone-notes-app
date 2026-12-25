@@ -6,7 +6,7 @@ import MoonPhaseViewer from './MoonPhaseViewer.jsx';
 import { formatTemplate, getTranslations } from '../utils/i18n.js';
 import { getLocalIsoDate } from '../utils/time.js';
 
-function PinCodeInput({
+export function PinCodeInput({
   value,
   onChange,
   isDark,
@@ -161,7 +161,7 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
       if (!response.ok || !data.slug) {
         throw new Error(t.errVerifyCode);
       }
-      onEnterBoard(data.slug);
+      onEnterBoard(data.slug, data.boardToken);
     } catch (err) {
       setEnterError(err.message || t.errVerifyCode);
     } finally {
@@ -222,7 +222,7 @@ export default function WelcomeScreen({ isDark = false, lang = 'es', onEnterBoar
       if (!response.ok || !data.slug) {
         throw new Error(t.errCreateCouple);
       }
-      onEnterBoard(data.slug);
+      onEnterBoard(data.slug, data.boardToken);
     } catch (err) {
       setCreateError(err.message || t.errCreateCouple);
     } finally {

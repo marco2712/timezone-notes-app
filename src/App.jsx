@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, LogIn } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
 import AppFooter from './components/AppFooter.jsx';
 import CityPanel from './components/CityPanel.jsx';
@@ -7,12 +7,13 @@ import FlightConnector, { MobileFlightConnector } from './components/FlightConne
 import MoonPhaseViewer from './components/MoonPhaseViewer.jsx';
 import NoteBox from './components/NoteBox.jsx';
 import PrivacyPolicy from './components/PrivacyPolicy.jsx';
-import WelcomeScreen from './components/WelcomeScreen.jsx';
+import WelcomeScreen, { PinCodeInput } from './components/WelcomeScreen.jsx';
 import { detectUserLanguage, getTranslations } from './utils/i18n.js';
 import { formatTimeDifference, getLocalIsoDate } from './utils/time.js';
 
 const POLL_INTERVAL_MS = 15000;
 const REMEMBERED_BOARD_KEY = 'bajo_luna_board_slug';
+const ADMIN_TOKEN_KEY = 'bajo_luna_admin_token';
 const RESERVED_PATHS = new Set([
   'admin',
   'api',
@@ -23,6 +24,57 @@ const RESERVED_PATHS = new Set([
   'privacy',
   'privacidad',
 ]);
+
+function getBoardTokenKey(slug) {
+  return `bajo_luna_board_token_${slug}`;
+}
+
+function getBoardToken(slug) {
+  if (typeof window === 'undefined' || !slug) return '';
+  try {
+    return (window.localStorage.getItem(getBoardTokenKey(slug)) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function saveBoardToken(slug, token) {
+  if (typeof window === 'undefined' || !slug || !token) return;
+  try {
+    window.localStorage.setItem(getBoardTokenKey(slug), token);
+  } catch {
+    // Ignorar si el navegador bloquea localStorage
+  }
+}
+
+function clearBoardToken(slug) {
+  if (typeof window === 'undefined' || !slug) return;
+  try {
+    window.localStorage.removeItem(getBoardTokenKey(slug));
+  } catch {
+    // Ignorar si el navegador bloquea localStorage
+  }
+}
+
+function getBoardAuthHeaders(slug) {
+  const headers = {};
+  const boardToken = getBoardToken(slug);
+  if (boardToken) {
+    headers['x-board-token'] = boardToken;
+    return headers;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const adminToken = (window.sessionStorage.getItem(ADMIN_TOKEN_KEY) || '').trim();
+      if (adminToken) {
+        headers['x-admin-token'] = adminToken;
+      }
+    } catch {
+      // Ignorar si sessionStorage no está disponible
+    }
+  }
+  return headers;
+}
 
 function getRememberedBoardSlug() {
   if (typeof window === 'undefined') return '';
@@ -82,6 +134,10 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
   const [latestNote, setLatestNote] = useState(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [requiresAuth, setRequiresAuth] = useState(false);
+  const [unlockCode, setUnlockCode] = useState('');
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState('');
   const [now, setNow] = useState(() => new Date());
   const [savingSide, setSavingSide] = useState(null);
   const [sendingNote, setSendingNote] = useState(false);
@@ -95,11 +151,14 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     return () => clearInterval(timer);
   }, []);
 
-  // Obtener tablero y notas desde /api/board?slug=...
+  // Obtener tablero y notas desde /api/board?slug=... (requiere token válido del código)
   const fetchBoard = useCallback(async () => {
     try {
       const url = `/api/board?slug=${encodeURIComponent(boardSlug)}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: getBoardAuthHeaders(boardSlug),
+      });
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         throw new Error(t.errBoardApiOffline);
@@ -109,7 +168,18 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
         if (getRememberedBoardSlug() === boardSlug) {
           clearRememberedBoardSlug();
         }
+        clearBoardToken(boardSlug);
+        setRequiresAuth(false);
         setNotFound(true);
+        setStatusNotice('');
+        return;
+      }
+      if (response.status === 401 || data.requiresAuth) {
+        clearBoardToken(boardSlug);
+        setConfig(null);
+        setLatestNote(null);
+        setNotFound(false);
+        setRequiresAuth(true);
         setStatusNotice('');
         return;
       }
@@ -117,9 +187,10 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
         throw new Error(data.error || t.errOffline);
       }
       setNotFound(false);
+      setRequiresAuth(false);
       if (data.config) {
         setConfig(data.config);
-        if (data.config.slug) {
+        if (data.config.slug && getBoardToken(data.config.slug)) {
           saveRememberedBoardSlug(data.config.slug);
         }
       }
@@ -137,13 +208,20 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     setConfig(null);
     setInitialLoading(true);
     setNotFound(false);
+    setRequiresAuth(false);
+    setUnlockCode('');
+    setUnlockError('');
     setLatestNote(null);
     setStatusNotice('');
   }, [boardSlug]);
 
-  // Carga inicial, polling cada 15s y refresco al recuperar foco
+  // Carga inicial, polling cada 15s (solo si está autenticado) y refresco al recuperar foco
   useEffect(() => {
     fetchBoard();
+  }, [fetchBoard]);
+
+  useEffect(() => {
+    if (requiresAuth || notFound) return;
 
     const pollTimer = setInterval(fetchBoard, POLL_INTERVAL_MS);
 
@@ -164,7 +242,57 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [fetchBoard]);
+  }, [fetchBoard, requiresAuth, notFound]);
+
+  async function handleUnlockSubmit(e) {
+    e.preventDefault();
+    if (unlocking) return;
+
+    if (!/^\d{4}$/.test(unlockCode)) {
+      setUnlockError(t.errEnterPin4);
+      return;
+    }
+
+    setUnlocking(true);
+    setUnlockError('');
+    try {
+      const response = await fetch('/api/board', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'enter',
+          slug: boardSlug,
+          access_code: unlockCode,
+        }),
+      });
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(t.errBoardApiOffline);
+      }
+      const data = await response.json();
+      if (response.status === 404 || data.notFound) {
+        setRequiresAuth(false);
+        setNotFound(true);
+        return;
+      }
+      if (response.status === 401) {
+        throw new Error(t.errWrongCode);
+      }
+      if (!response.ok || !data.boardToken) {
+        throw new Error(t.errVerifyCode);
+      }
+      saveBoardToken(boardSlug, data.boardToken);
+      saveRememberedBoardSlug(boardSlug);
+      setUnlockCode('');
+      setRequiresAuth(false);
+      setInitialLoading(true);
+      await fetchBoard();
+    } catch (err) {
+      setUnlockError(err.message || t.errVerifyCode);
+    } finally {
+      setUnlocking(false);
+    }
+  }
 
   async function updateBoard(side, payload) {
     setSavingSide(side);
@@ -180,7 +308,10 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     try {
       const response = await fetch('/api/board', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getBoardAuthHeaders(boardSlug),
+        },
         body: JSON.stringify({ slug: boardSlug, side, ...payload }),
       });
       const contentType = response.headers.get('content-type') || '';
@@ -188,6 +319,11 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
         throw new Error(t.errLocalOnly);
       }
       const data = await response.json();
+      if (response.status === 401 || data.requiresAuth) {
+        clearBoardToken(boardSlug);
+        setRequiresAuth(true);
+        return;
+      }
       if (!response.ok) {
         throw new Error(data.error || t.errSaveBoard);
       }
@@ -207,10 +343,18 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
     try {
       const response = await fetch('/api/notes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getBoardAuthHeaders(boardSlug),
+        },
         body: JSON.stringify({ slug: boardSlug, author_name, content }),
       });
       const data = await response.json().catch(() => ({}));
+      if (response.status === 401 || data.requiresAuth) {
+        clearBoardToken(boardSlug);
+        setRequiresAuth(true);
+        throw new Error(t.unlockTitle);
+      }
       if (!response.ok) {
         throw new Error(data.error || t.noteSaveError);
       }
@@ -233,6 +377,88 @@ function CoupleBoard({ boardSlug, isDark, lang, locale, onNavigate, onLeaveBoard
         <div className="flex items-center gap-2.5 text-sm opacity-75">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>{t.loadingSpace}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (requiresAuth) {
+    const localTz =
+      typeof Intl !== 'undefined'
+        ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+        : 'UTC';
+    const todayIso = getLocalIsoDate(now, localTz);
+
+    return (
+      <div
+        className={`min-h-screen flex flex-col items-center justify-center px-4 py-8 md:py-12 transition-colors duration-500 ${
+          isDark ? 'bg-[#0D121F] text-[#F4F3EE]' : 'bg-[#F8F7F4] text-[#1F1E1C]'
+        }`}
+      >
+        <div className="w-full max-w-md space-y-6">
+          <header className="flex flex-col items-center justify-center">
+            <MoonPhaseViewer date={todayIso} isDark={isDark} size="large" lang={lang} />
+          </header>
+
+          <form
+            onSubmit={handleUnlockSubmit}
+            className={`rounded-2xl border p-6 sm:p-8 shadow-sm space-y-6 text-center transition-colors duration-500 ${
+              isDark
+                ? 'border-[#232D47] bg-[#151C2E] shadow-black/25'
+                : 'border-[#E7E5E0] bg-white shadow-black/[0.02]'
+            }`}
+          >
+            <div className="space-y-1.5">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
+                {t.unlockTitle}
+              </h2>
+              <p className={`text-xs sm:text-sm ${isDark ? 'text-[#8C98B8]' : 'text-[#73706A]'}`}>
+                {t.unlockSubtitle}
+              </p>
+            </div>
+
+            <PinCodeInput
+              value={unlockCode}
+              onChange={setUnlockCode}
+              isDark={isDark}
+              lang={lang}
+              autoFocus
+              disabled={unlocking}
+            />
+
+            {unlockError && <p className="text-xs text-red-500">{unlockError}</p>}
+
+            <div className="space-y-4">
+              <button
+                type="submit"
+                disabled={unlockCode.length !== 4 || unlocking}
+                className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm disabled:opacity-40 transition-colors ${
+                  isDark
+                    ? 'bg-[#E8ECF8] text-[#111728] hover:bg-white'
+                    : 'bg-[#1F1E1C] text-white hover:bg-[#35332F]'
+                }`}
+              >
+                {unlocking ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LogIn className="w-4 h-4" />
+                )}
+                <span>{t.enterButton}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onLeaveBoard}
+                className={`text-xs transition-colors ${
+                  isDark ? 'text-[#8C98B8] hover:text-white' : 'text-[#73706A] hover:text-[#1F1E1C]'
+                }`}
+              >
+                {t.goHome}
+              </button>
+            </div>
+          </form>
+
+          <AppFooter isDark={isDark} lang={lang} onNavigate={onNavigate} />
         </div>
       </div>
     );
@@ -414,7 +640,7 @@ export default function App() {
     const current = window.location.pathname || '/';
     if (current === '/') {
       const saved = getRememberedBoardSlug();
-      if (saved) {
+      if (saved && getBoardToken(saved)) {
         const target = `/${saved}`;
         window.history.replaceState({}, '', target);
         return target;
@@ -473,21 +699,30 @@ export default function App() {
   }, []);
 
   const handleEnterBoard = useCallback(
-    (slug) => {
+    (slug, boardToken) => {
+      if (boardToken) {
+        saveBoardToken(slug, boardToken);
+      }
       saveRememberedBoardSlug(slug);
       navigate(`/${slug}`);
     },
     [navigate]
   );
 
-  const handleLeaveBoard = useCallback(() => {
-    clearRememberedBoardSlug();
-    navigate('/');
-  }, [navigate]);
+  const handleLeaveBoard = useCallback(
+    (slugToClear) => {
+      if (slugToClear) {
+        clearBoardToken(slugToClear);
+      }
+      clearRememberedBoardSlug();
+      navigate('/');
+    },
+    [navigate]
+  );
 
   const handlePrivacyBack = useCallback(() => {
     const saved = getRememberedBoardSlug();
-    if (saved) {
+    if (saved && getBoardToken(saved)) {
       navigate(`/${saved}`);
     } else {
       navigate('/');
@@ -535,7 +770,7 @@ export default function App() {
       lang={langInfo.lang}
       locale={langInfo.locale}
       onNavigate={navigate}
-      onLeaveBoard={handleLeaveBoard}
+      onLeaveBoard={() => handleLeaveBoard(route.slug)}
     />
   );
 }

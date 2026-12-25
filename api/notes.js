@@ -5,6 +5,7 @@ import {
   parseJsonBody,
   sendJson,
 } from './_db.js';
+import { isAuthorizedForBoard } from './_boardAuth.js';
 
 const MAX_NOTE_LENGTH = 280;
 
@@ -57,12 +58,19 @@ export default async function handler(req, res) {
     await ensureSchema(sql);
 
     const boards = await sql`
-      SELECT id FROM boards WHERE slug = ${slug} LIMIT 1
+      SELECT id, slug, access_code FROM boards WHERE slug = ${slug} LIMIT 1
     `;
     const board = boards[0];
     if (!board) {
       return sendJson(res, 404, {
         error: `No encontramos el espacio "${slug}".`,
+      });
+    }
+
+    if (!isAuthorizedForBoard(req, board)) {
+      return sendJson(res, 401, {
+        error: 'Se requiere el código de acceso para publicar notas en este espacio.',
+        requiresAuth: true,
       });
     }
 
