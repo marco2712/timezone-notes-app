@@ -1,95 +1,36 @@
-import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 import { X } from 'lucide-react';
+import RealisticMoon from './RealisticMoon.jsx';
 import { formatTemplate, getTranslations } from '../utils/i18n.js';
 import {
-  buildLitMoonPath,
   findNextFullMoon,
   getHemisphereOrientation,
   getLunarCycleDays,
   getMoonIllumination,
 } from '../utils/moon.js';
 
-// Caché en memoria en el cliente para evitar llamadas repetidas
-const clientMoonCache = new Map();
-
-function MoonFallbackSvg({ phase, orientation, isDark, ariaLabel, compact = false }) {
-  const clipId = useId();
-  const litPath = buildLitMoonPath(phase, 50, 50, 44);
-  const isSouthUp = orientation === 'south-up';
-
-  return (
-    <svg
-      viewBox="0 0 100 100"
-      className="w-full h-full block"
-      role="img"
-      aria-label={ariaLabel}
-    >
-      <defs>
-        <clipPath id={clipId}>
-          <circle cx="50" cy="50" r="44" />
-        </clipPath>
-        <radialGradient id={`${clipId}-lit`} cx="40%" cy="35%" r="65%">
-          <stop offset="0%" stopColor={isDark ? '#F7F4E9' : '#FFFDF6'} />
-          <stop offset="70%" stopColor={isDark ? '#E4DFCD' : '#ECE6D4'} />
-          <stop offset="100%" stopColor={isDark ? '#CFC8B4' : '#D9D2BE'} />
-        </radialGradient>
-        <radialGradient id={`${clipId}-dark`} cx="50%" cy="50%" r="55%">
-          <stop offset="0%" stopColor="#1A2238" />
-          <stop offset="100%" stopColor="#0C111E" />
-        </radialGradient>
-      </defs>
-
-      {/* Fondo de cielo nocturno circular */}
-      <circle cx="50" cy="50" r="50" fill="#090D18" />
-
-      <g transform={isSouthUp ? 'rotate(180 50 50)' : undefined}>
-        {/* Disco lunar en sombra */}
-        <circle cx="50" cy="50" r="44" fill={`url(#${clipId}-dark)`} />
-
-        {/* Porción iluminada */}
-        {litPath && (
-          <g clipPath={`url(#${clipId})`}>
-            <path d={litPath} fill={`url(#${clipId}-lit)`} />
-            {!compact && (
-              <g fill="#B9B19C" fillOpacity="0.22">
-                <circle cx="37" cy="34" r="6.5" />
-                <circle cx="63" cy="40" r="9" />
-                <circle cx="53" cy="64" r="7.5" />
-                <circle cx="34" cy="58" r="4.5" />
-                <circle cx="67" cy="63" r="4" />
-                <circle cx="48" cy="25" r="3.5" />
-              </g>
-            )}
-          </g>
-        )}
-      </g>
-
-      {/* Borde sutil del disco */}
-      <circle
-        cx="50"
-        cy="50"
-        r="44"
-        fill="none"
-        stroke="#FFFFFF"
-        strokeOpacity="0.16"
-        strokeWidth={compact ? '2' : '1'}
-      />
-    </svg>
-  );
+function getMoonGlowStyle(fraction = 0.5, scale = 'default') {
+  const f = Math.max(0, Math.min(1, Number(fraction) || 0));
+  if (scale === 'modal') {
+    const innerAlpha = (0.08 + f * 0.24).toFixed(3);
+    const outerAlpha = (0.04 + f * 0.14).toFixed(3);
+    const spread = Math.round(40 + f * 44);
+    return {
+      boxShadow: `0 0 ${spread}px 6px rgba(206, 222, 255, ${innerAlpha}), 0 0 ${
+        spread * 2
+      }px 14px rgba(145, 175, 240, ${outerAlpha}), 0 20px 44px rgba(0, 0, 0, 0.65)`,
+    };
+  }
+  const alpha = (0.08 + f * 0.22).toFixed(3);
+  const blur = Math.round((scale === 'large' ? 28 : 18) + f * (scale === 'large' ? 30 : 20));
+  return {
+    boxShadow: `0 0 ${blur}px 2px rgba(206, 222, 255, ${alpha}), 0 10px 26px rgba(0, 0, 0, 0.45)`,
+  };
 }
 
-function MoonExpandedModal({
-  date,
-  lang,
-  showRemoteImage,
-  moonImage,
-  onImageError,
-  orientation,
-  t,
-  onClose,
-}) {
+function MoonExpandedModal({ date, lang, orientation, t, onClose }) {
   const overlayRef = useRef(null);
   const cardRef = useRef(null);
   const moonDiscRef = useRef(null);
@@ -161,8 +102,6 @@ function MoonExpandedModal({
     }
   }, [selectedOffset]);
 
-  const showTodayPhoto = selectedOffset === 0 && showRemoteImage;
-
   const nextFullLabel = nextFullMoon
     ? nextFullMoon.offset === 0
       ? t.today
@@ -213,31 +152,19 @@ function MoonExpandedModal({
           </div>
         </div>
 
-        {/* Luna grande interactiva */}
+        {/* Luna grande fotorrealista interactiva */}
         <div className="flex flex-col items-center text-center gap-4">
           <div
             ref={moonDiscRef}
-            className="relative w-44 h-44 sm:w-52 sm:h-52 rounded-full overflow-hidden ring-1 ring-white/20 bg-[#090D18]"
-            style={{
-              boxShadow:
-                '0 0 56px 8px rgba(196, 212, 255, 0.2), 0 18px 40px rgba(0, 0, 0, 0.6)',
-            }}
+            className="relative w-44 h-44 sm:w-52 sm:h-52 rounded-full overflow-hidden ring-1 ring-white/15 bg-[#060912] transition-shadow duration-300"
+            style={getMoonGlowStyle(selectedDay.fraction, 'modal')}
           >
-            {showTodayPhoto ? (
-              <img
-                src={moonImage}
-                alt={`${t.moonPhaseLabel}: ${selectedDay.phaseName}`}
-                onError={onImageError}
-                className="w-full h-full object-cover scale-[1.18]"
-              />
-            ) : (
-              <MoonFallbackSvg
-                phase={selectedDay.phase}
-                orientation={orientation}
-                isDark
-                ariaLabel={t.moonPhaseAria}
-              />
-            )}
+            <RealisticMoon
+              phase={selectedDay.phase}
+              orientation={orientation}
+              resolution={320}
+              ariaLabel={`${t.moonPhaseLabel}: ${selectedDay.phaseName}`}
+            />
           </div>
 
           <div className="space-y-1">
@@ -263,7 +190,7 @@ function MoonExpandedModal({
             </span>
           </div>
 
-          {/* Tira deslizable de miniaturas lunares por día */}
+          {/* Tira deslizable de miniaturas lunares fotorrealistas por día */}
           <div className="flex items-stretch gap-1.5 overflow-x-auto pb-1.5 snap-x">
             {cycleDays.map((day, idx) => {
               const isSelected = idx === selectedOffset;
@@ -287,12 +214,11 @@ function MoonExpandedModal({
                     {idx === 0 ? t.today : day.weekdayShort}
                   </span>
 
-                  <div className="w-7 h-7 rounded-full overflow-hidden ring-1 ring-white/15 bg-[#090D18]">
-                    <MoonFallbackSvg
+                  <div className="w-7 h-7 rounded-full overflow-hidden ring-1 ring-white/10 bg-[#060912]">
+                    <RealisticMoon
                       phase={day.phase}
                       orientation={orientation}
-                      isDark
-                      compact
+                      resolution={56}
                       ariaLabel={day.phaseName}
                     />
                   </div>
@@ -348,85 +274,21 @@ function MoonExpandedModal({
 function MoonPhaseViewerBase({
   date,
   lat = 45.0703,
-  lon = 7.6869,
-  isDark = false,
   size = 'default',
   lang = 'es',
 }) {
   const t = getTranslations(lang);
   const roundedLat = Number(Number(lat ?? 45.07).toFixed(2));
-  const roundedLon = Number(Number(lon ?? 7.69).toFixed(2));
   const orientation = getHemisphereOrientation(roundedLat);
-  const cacheKey = `${date}|${roundedLat}|${roundedLon}|${orientation}`;
-
-  const [moonImage, setMoonImage] = useState(() => clientMoonCache.get(cacheKey) ?? null);
-  const [imageBroken, setImageBroken] = useState(false);
-  const [loading, setLoading] = useState(() => !clientMoonCache.has(cacheKey));
   const [expanded, setExpanded] = useState(false);
 
   const handleClose = useCallback(() => setExpanded(false), []);
-  const handleImageError = useCallback(() => setImageBroken(true), []);
-
   const moonInfo = useMemo(() => getMoonIllumination(date, lang), [date, lang]);
 
-  useEffect(() => {
-    setImageBroken(false);
-
-    if (clientMoonCache.has(cacheKey)) {
-      setMoonImage(clientMoonCache.get(cacheKey));
-      setLoading(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    let active = true;
-
-    async function fetchMoon() {
-      setLoading(true);
-      try {
-        const params = new URLSearchParams({
-          date,
-          lat: String(roundedLat),
-          lon: String(roundedLon),
-          orientation,
-        });
-        const res = await fetch(`/api/moon-phase?${params.toString()}`, {
-          signal: controller.signal,
-        });
-        const contentType = res.headers.get('content-type') || '';
-        if (!contentType.includes('application/json')) {
-          throw new Error('Endpoint /api/moon-phase no disponible');
-        }
-        const data = await res.json();
-        const url = res.ok && data?.imageUrl ? data.imageUrl : null;
-        if (active) {
-          clientMoonCache.set(cacheKey, url);
-          setMoonImage(url);
-        }
-      } catch (err) {
-        if (err.name !== 'AbortError' && active) {
-          setMoonImage(null);
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
-
-    fetchMoon();
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [cacheKey, date, roundedLat, roundedLon, orientation]);
-
-  const showRemoteImage = Boolean(moonImage) && !imageBroken;
-  const moonSizeClass =
-    size === 'large'
-      ? 'w-32 h-32 sm:w-40 sm:h-40'
-      : 'w-20 h-20 sm:w-24 sm:h-24';
+  const isLarge = size === 'large';
+  const moonSizeClass = isLarge
+    ? 'w-32 h-32 sm:w-40 sm:h-40'
+    : 'w-20 h-20 sm:w-24 sm:h-24';
 
   return (
     <>
@@ -436,34 +298,15 @@ function MoonPhaseViewerBase({
           onClick={() => setExpanded(true)}
           aria-label={t.openMoonAria}
           title={t.openMoonAria}
-          className={`group relative ${moonSizeClass} rounded-full overflow-hidden ring-1 shadow-md bg-[#090D18] cursor-pointer transition-all duration-300 hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-indigo-300/60 ${
-            isDark
-              ? 'ring-[#2E3C61] shadow-black/50 hover:shadow-[0_0_28px_rgba(180,200,255,0.28)]'
-              : 'ring-[#DED9CE] shadow-black/15 hover:shadow-[0_0_24px_rgba(155,126,86,0.28)]'
-          }`}
+          style={getMoonGlowStyle(moonInfo.fraction, isLarge ? 'large' : 'default')}
+          className={`group relative ${moonSizeClass} rounded-full overflow-hidden ring-1 ring-white/15 bg-[#060912] cursor-pointer transition-all duration-300 hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-indigo-300/60`}
         >
-          {showRemoteImage ? (
-            <img
-              src={moonImage}
-              alt={`${t.moonPhaseLabel}: ${moonInfo.phaseName}`}
-              onError={handleImageError}
-              className="w-full h-full object-cover scale-[1.18]"
-            />
-          ) : (
-            <MoonFallbackSvg
-              phase={moonInfo.phase}
-              orientation={orientation}
-              isDark={isDark}
-              ariaLabel={t.moonPhaseAria}
-            />
-          )}
-
-          {loading && (
-            <span
-              className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-inset ring-indigo-300/30 animate-pulse"
-              aria-hidden="true"
-            />
-          )}
+          <RealisticMoon
+            phase={moonInfo.phase}
+            orientation={orientation}
+            resolution={isLarge ? 260 : 192}
+            ariaLabel={`${t.moonPhaseLabel}: ${moonInfo.phaseName}`}
+          />
         </button>
 
         <div className="space-y-0.5">
@@ -480,9 +323,6 @@ function MoonPhaseViewerBase({
         <MoonExpandedModal
           date={date}
           lang={lang}
-          showRemoteImage={showRemoteImage}
-          moonImage={moonImage}
-          onImageError={handleImageError}
           orientation={orientation}
           t={t}
           onClose={handleClose}
